@@ -70,7 +70,7 @@ test('functions, closures, array mutation, unpack and variadics', () => {
         i=add($i 1)
         v=join($v $w)
     }))
-    return(unpack(v))
+    return(unpack($v))
 })
 rep(join(6 1e1) 2)
 collect=fn(word ... {
@@ -144,7 +144,7 @@ test('type errors report expected/target types', () => {
   const source = `type<Array<word[3]>>("T")
 ls:T=[[me welcome you]]
 up=fn(arr:Array<any> v:word[]=[] { print(getLength($arr)) })
-up(ls)
+up($ls)
 up(welcome)
 `;
   const result = compileExcl(source);
@@ -223,8 +223,8 @@ print(indexOf([me air you] air))
 print(indexOf("Hello" "l"))
 print(contains("Hello" "ell"))
 a=[1]
-_r1=push(a 2 3)
-print(a)
+_r1=push($a 2 3)
+print($a)
 print(range(0 5 2))
 print(range(5))
 print(range(5 0 -2))
@@ -235,13 +235,13 @@ print(upper("hi"))
 print(lower("HI"))
 print(trim("  hi  "))
 arr:word[]=[me air]
-_r2=set(arr 2 you)
-print(arr)
-print(del(arr 0))
-print(arr)
+_r2=set($arr 2 you)
+print($arr)
+print(del($arr 0))
+print($arr)
 c:word[]=[]
-_r3=set(c 0 me)
-print(c)
+_r3=set($c 0 me)
+print($c)
 print(toString({ a="b" }))
 `;
   const result = compileExcl(source);
@@ -305,7 +305,7 @@ test('whitespace-separated array literal arg and invoking a variable named fn', 
 })
 x=[me air]
 r=fn($x [])
-print(r)
+print($r)
 arr=[me]
 print($arr[0])
 print(fn($x [me air]))
@@ -322,7 +322,7 @@ print($x)
 print(typeof($x))
 print(eq($x |))
 arr=[| me]
-print(arr)
+print($arr)
 print(toString($x))
 `;
   const result = compileExcl(source);
@@ -1062,12 +1062,12 @@ test('detailed object types support field checking, nesting and structural alias
   const source = `type<{a:number b:string}>("Item")
 p:Item={a=1 b="x"}
 print($p.a $p.b typeof($p))
-q:{a:number}=p
+q:{a:number}=$p
 print($q.a typeof($q))
 nested:{user:{name:string age:number} tags:string[]}={user={name="lin" age=3} tags=["a" "b"]}
 print(typeof($nested) $nested.user.name $nested.tags[1])
 optional:{a:number}|null={a=2}
-print(optional.a)
+print($optional.a)
 `;
   const result = compileExcl(source);
   assert.deepEqual(result.diagnostics, []);
@@ -1377,6 +1377,103 @@ test('diagnostics from required modules keep their original file and line', () =
     });
     assert.ok(compileFailure.diagnostics.every((d) => d.file === badPath), JSON.stringify(compileFailure.diagnostics));
     assert.ok(compileFailure.diagnostics.some((d) => d.line === 1 && /未定义的变量：unknown/.test(d.message)));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('bare identifiers are literal words; variables require $ even with the same name', () => {
+  const result = compileExcl('WIDTH:number=13\nprint(WIDTH)\nprint($WIDTH)\n');
+  assert.deepEqual(result.prints, ['WIDTH', '13']);
+  assert.equal(result.diagnostics.length, 1);
+  assert.equal(result.diagnostics[0].severity, 'warning');
+  assert.equal(result.diagnostics[0].line, 2);
+  assert.match(result.diagnostics[0].message, /裸写 WIDTH 会作为文字处理/);
+
+  const quiet = compileExcl('WIDTH:number=13\nprint(WIDTH)\n', { disableWarnings: true });
+  assert.deepEqual(quiet.diagnostics, []);
+  assert.deepEqual(quiet.prints, ['WIDTH']);
+});
+
+test('uncalled function bodies are statically checked at their definition locations', () => {
+  const badVar = compileExcl(`good=fn(x:number { return(add($x 1)) })
+broken=fn(x:number {
+  print($missing)
+})
+`);
+  assert.equal(badVar.xcl, '');
+  assert.equal(badVar.diagnostics.length, 1);
+  assert.equal(badVar.diagnostics[0].line, 3);
+  assert.match(badVar.diagnostics[0].message, /未定义的变量：missing/);
+
+  const badType = compileExcl(`bad=fn(x:number {
+  y:string=$x
+})
+`);
+  assert.equal(badType.xcl, '');
+  assert.equal(badType.diagnostics.length, 1);
+  assert.equal(badType.diagnostics[0].line, 2);
+  assert.match(badType.diagnostics[0].message, /不能将类型 number 赋值给 string（变量 y）/);
+
+  const badBuiltin = compileExcl(`bad=fn({
+  print(sub("x" 1))
+})
+`);
+  assert.equal(badBuiltin.xcl, '');
+  assert.equal(badBuiltin.diagnostics.length, 1);
+  assert.equal(badBuiltin.diagnostics[0].line, 2);
+  assert.match(badBuiltin.diagnostics[0].message, /sub 需要 number/);
+
+  const badArity = compileExcl(`bad=fn({
+  add(1)
+})
+`);
+  assert.equal(badArity.xcl, '');
+  assert.equal(badArity.diagnostics.length, 1);
+  assert.equal(badArity.diagnostics[0].line, 2);
+  assert.match(badArity.diagnostics[0].message, /add 需要 2 个参数，得到 1 个/);
+
+  const nested = compileExcl(`outer=fn({
+  inner=fn({
+    x:number="nope"
+  })
+})
+`);
+  assert.equal(nested.xcl, '');
+  assert.equal(nested.diagnostics.length, 1);
+  assert.equal(nested.diagnostics[0].line, 3);
+  assert.match(nested.diagnostics[0].message, /不能将类型 string 赋值给 number（变量 x）/);
+
+  const valid = compileExcl(`id=fn<T>(x:T { return($x) })
+collect=fn(word ... { first=$@[0] return($?) })
+outer=fn({
+  f=fn({ print($later) })
+  later=1
+  return($f)
+})
+unusedError=fn({ error("not called") })
+`);
+  assert.deepEqual(valid.diagnostics, []);
+});
+
+test('uncalled function errors in required modules keep module file and line', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'excl-static-mod-'));
+  try {
+    const mainPath = path.join(dir, 'main.excl');
+    const modPath = path.join(dir, 'mod.excl');
+    fs.writeFileSync(mainPath, 'mod=require("./mod.excl")\nprint(ok)\n', 'utf8');
+    fs.writeFileSync(
+      modPath,
+      'unused=fn(x:number {\n  y:string=$x\n})\n',
+      'utf8',
+    );
+    const result = compileExcl(fs.readFileSync(mainPath, 'utf8'), { sourcePath: mainPath });
+    assert.equal(result.xcl, '');
+    const err = result.diagnostics.find((d) => d.severity === 'error');
+    assert.ok(err, JSON.stringify(result.diagnostics));
+    assert.equal(err.line, 2);
+    assert.equal(err.file, modPath);
+    assert.match(err.message, /不能将类型 number 赋值给 string（变量 y）/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

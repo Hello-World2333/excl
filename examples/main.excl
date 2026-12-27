@@ -19,7 +19,7 @@ rep=fn(w:word[] n:number {
 me love this number . rep(join(6 1e1) 2) // 应为: me love vthis number | 6 1e1 6 1e1
 
 i=0
-$i // 错误 数字类型不能插入到顶层
+$i // 数字字面量自动按原拼写作为 XCL 词输出: 0
 $v // 上面rep里的v出了大括号就失效 错误 未定义的变量v
 
 arr=[me welcome you]

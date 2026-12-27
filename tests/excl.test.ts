@@ -12,7 +12,7 @@ test('demo: prints, diagnostics and XCL output', () => {
   const result = compileExcl(demo);
   assert.deepEqual(result.prints, ['Hello World', 'H', '这是错误', 'World', 'Hi']);
   const messages = result.diagnostics.map((d) => `${d.line}: ${d.message}`);
-  assert.ok(messages.includes('22: 类型 number 不能插入到顶层'));
+  assert.ok(!messages.some((m) => m.startsWith('22:')));
   assert.ok(messages.includes('23: 未定义的变量：v'));
   assert.ok(messages.includes('27: 类型 null 不能插入到顶层'));
   assert.ok(messages.includes('31: 类型 null 不能插入到顶层'));
@@ -1542,4 +1542,39 @@ test('#include diagnostics and output line sources preserve original locations',
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('top-level numeric literals automatically emit as XCL word tokens', () => {
+  const ok = compileExcl(`1 2 3
+x=4
+$x
+f=fn({ return(1e1) })
+$f()
+`);
+  assert.deepEqual(ok.diagnostics, []);
+  assert.equal(ok.xcl, '1 2 3\n4\n1e1\n');
+
+  const invalid = compileExcl('9\n');
+  assert.ok(invalid.diagnostics.some((d) => d.message.includes('数字字面量 9 不是有效的 XCL 词')));
+  assert.equal(invalid.xcl, '');
+});
+
+test('CompileOptions.readFile overrides #include and require source for unsaved buffers', () => {
+  const mainPath = path.resolve('/virtual-excl/main.excl');
+  const libPath = path.resolve('/virtual-excl/lib.excl');
+  const modPath = path.resolve('/virtual-excl/mod.excl');
+  const files = new Map<string, string>([
+    [libPath, 'FOO:word=me\n'],
+    [modPath, 'answer:number=42\nreturn({\n  answer=$answer\n})\n'],
+  ]);
+  const result = compileExcl(
+    '#include "lib.excl"\n$FOO\nm=require("./mod.excl")\nprint($m.answer)\n',
+    {
+      sourcePath: mainPath,
+      readFile: (filePath) => files.get(path.resolve(filePath)),
+    },
+  );
+  assert.deepEqual(result.diagnostics, []);
+  assert.equal(result.xcl, 'me\n');
+  assert.deepEqual(result.prints, ['42']);
 });

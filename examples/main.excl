@@ -1,0 +1,97 @@
+#define - line()
+me welcome you - // 等价于 me welcome you line()
+#define . |
+
+rep=fn(w:word[] n:number {
+    if(lt($n 1) fn({
+        error("n 必须是大于 0 的整数")
+    }))
+    i=0
+    v:word[]=[]
+    while(fn({lt($i $n)}) fn({
+        // 上层有i所以这里是修改上层变量
+        i=add($i 1)
+        v=join($v $w)
+    }))
+    return(unpack(v)) // 转换数组类型到多返回值，word[]不能直接插入到顶层
+})
+
+me love this number . rep(join(6 1e1) 2) // 应为: me love vthis number | 6 1e1 6 1e1
+
+i=0
+$i // 错误 数字类型不能插入到顶层
+$v // 上面rep里的v出了大括号就失效 错误 未定义的变量v
+
+arr=[me welcome you]
+$arr[$i] // 应为: me
+$arr[3] // 应为: null
+
+// 此处定义不影响上面的$v
+v=-
+$v // 错误 null类型不能插入到顶层
+
+rr=fn({
+    rr()
+})
+rr() // 编译会爆炸
+
+aa=fn(number ... {
+    // 可变参数
+    return($@) // 返回全部参数
+    return($?) // 返回可变参数，这里不会执行到 因为上面那个return已经跳出去了
+    return($@[2]) // 手动获取参数
+})
+
+bb=fn({/*可以挤在1行里 但要加空格*/i=0 i=add($i 1) return($i)})
+// 编译期打印信息，编译产物中丢弃:
+print("Hello World")
+// 字符串处理
+s="Hello"
+print($s[0]) // 打印"H"
+
+// 错误处理
+try(fn({
+    error("这是错误")
+}) fn(err:string {
+    print($err) // 打印"这是错误"
+}))
+
+fn({
+    a="Hi"
+    {
+        // :=强制遮蔽变量
+        a:="World"
+        print($a) // 打印"World"
+    }
+    print($a) // 打印"Hi"
+})()
+
+type<Array<word[3]>>("MyType")
+ls:MyType=[
+    [me welcome you]
+    [you be terran]
+]
+
+up=fn(arr:Array<any> v:word[]=[] {
+    keys=getKeys($arr)
+    i=0
+    while(fn({lt($i getLength($keys))}) fn({
+        value=$arr[keys]
+        if(eq(typeof($value) "word") fn({
+            v[getLength(v)]=$value
+        }) fn({
+            if(eq(typeof($value) "array") fn({
+                up($value $v)
+            }))
+        }))
+        i=add($i 1)
+    }))
+})
+up($ls)
+
+up(welcome) // 类型错误 不能将类型word赋值给any[]
+
+// 这个注释应该被忽略
+/* 
+    这个也是
+*/

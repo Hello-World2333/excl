@@ -1,0 +1,15 @@
+#define - line()
+#define . |
+
+rep=fn(w:word[] n:number {
+    i=0
+    v:word[]=[]
+    while(fn({lt($i $n)}) fn({
+        i=add($i 1)
+        v=join($v $w)
+    }))
+    return(unpack(v))
+})
+
+me welcome you -
+me love this number . rep(join(6 1e1) 2)

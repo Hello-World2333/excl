@@ -1,0 +1,141 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { compileExcl } from './compiler.ts';
+
+const VERSION = '0.1.0';
+
+function usage(): string {
+  return `EXCL 编译器 ${VERSION}
+
+用法:
+  excl compile <input.excl> [-o output.xcl] [--max-depth N] [--max-loops N] [--no-print-log] [--no-warnings]
+  excl check <input.excl> [--max-depth N] [--max-loops N] [--no-warnings]
+  excl version
+  excl help
+
+说明:
+  - 输入为 - 时从标准输入读取。
+  - 编译期的 print(...) 默认输出到 stderr（以 "[print] " 开头），不污染 stdout 的 XCL。
+  - 只要存在 error 级诊断，整个编译失败：不写出 XCL，也不会创建或覆盖 -o 指定文件。
+  - warning 输出到 stderr 但不阻断编译，仍写出 XCL 并以 0 退出。
+  - --no-warnings 禁用所有 warning 诊断；error 仍照常报告。
+`;
+}
+
+interface ParsedArgs {
+  command: string;
+  input?: string;
+  output?: string;
+  maxDepth?: number;
+  maxLoops?: number;
+  printLog: boolean;
+  warnings: boolean;
+}
+
+function parseArgs(argv: string[]): ParsedArgs {
+  const out: ParsedArgs = { command: '', printLog: true, warnings: true };
+  const rest: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '-o' || a === '--output') {
+      out.output = argv[++i];
+    } else if (a === '--max-depth') {
+      out.maxDepth = Number(argv[++i]);
+    } else if (a === '--max-loops') {
+      out.maxLoops = Number(argv[++i]);
+    } else if (a === '--no-print-log') {
+      out.printLog = false;
+    } else if (a === '--no-warnings') {
+      out.warnings = false;
+    } else if (a === '-h' || a === '--help') {
+      out.command = 'help';
+    } else if (a === '-v' || a === '--version') {
+      out.command = 'version';
+    } else if (!a.startsWith('-') && !out.command) {
+      out.command = a;
+    } else if (a === '-') {
+      rest.push(a);
+    } else if (a.startsWith('-')) {
+      throw new Error(`未知选项：${a}`);
+    } else {
+      rest.push(a);
+    }
+  }
+  if (rest.length > 0 && out.input === undefined) out.input = rest[0];
+  return out;
+}
+
+function readInput(input: string | undefined): { name: string; source: string } {
+  if (!input || input === '-') {
+    return { name: '<stdin>', source: fs.readFileSync(0, 'utf8') };
+  }
+  return { name: input, source: fs.readFileSync(input, 'utf8') };
+}
+
+function main(): number {
+  let args: ParsedArgs;
+  try {
+    args = parseArgs(process.argv.slice(2));
+  } catch (e) {
+    console.error(`excl: ${(e as Error).message}`);
+    console.error(usage());
+    return 2;
+  }
+  if (!args.command) args.command = 'compile';
+  if (args.command === 'help') {
+    console.log(usage());
+    return 0;
+  }
+  if (args.command === 'version') {
+    console.log(`excl ${VERSION}`);
+    return 0;
+  }
+  if (args.command !== 'compile' && args.command !== 'check') {
+    console.error(`excl: 未知命令 ${args.command}`);
+    console.error(usage());
+    return 2;
+  }
+  if (!args.input) {
+    console.error('excl: 需要输入文件（或 - 读取 stdin）');
+    return 2;
+  }
+
+  let input: { name: string; source: string };
+  try {
+    input = readInput(args.input);
+  } catch (e) {
+    console.error(`excl: 无法读取 ${args.input}: ${(e as Error).message}`);
+    return 2;
+  }
+
+  const result = compileExcl(input.source, {
+    maxCallDepth: Number.isFinite(args.maxDepth) ? args.maxDepth : undefined,
+    maxLoopIterations: Number.isFinite(args.maxLoops) ? args.maxLoops : undefined,
+    sourcePath: input.name === '<stdin>' ? undefined : path.resolve(input.name),
+    disableWarnings: !args.warnings,
+  });
+
+  if (args.printLog) {
+    for (const line of result.prints) console.error(`[print] ${line}`);
+  }
+  for (const d of result.diagnostics) {
+    console.error(`${input.name}:${d.line}:${d.col}: ${d.severity}: ${d.message}`);
+  }
+
+  if (result.diagnostics.some((d) => d.severity === 'error')) {
+    // 编译失败时保持原子性：stdout 不输出任何 XCL，-o 文件不被创建或覆盖。
+    return 1;
+  }
+
+  if (args.command === 'compile') {
+    if (args.output) {
+      fs.mkdirSync(path.dirname(path.resolve(args.output)), { recursive: true });
+      fs.writeFileSync(args.output, result.xcl, 'utf8');
+    } else {
+      process.stdout.write(result.xcl);
+    }
+  }
+  return 0;
+}
+
+process.exitCode = main();

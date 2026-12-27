@@ -631,20 +631,16 @@ print(typeof($c) $c(5))
   }
 });
 
-test('top-level bare word matching a defined variable emits warning without failing compile', () => {
+test('top-level bare word matching a defined variable is silent and compiles normally', () => {
   const source = `#define . |
 var={ A="x" }
 var.A
 `;
   const result = compileExcl(source);
   assert.equal(result.xcl, 'var | A\n');
-  assert.equal(result.diagnostics.length, 1);
-  assert.equal(result.diagnostics[0].severity, 'warning');
-  assert.equal(result.diagnostics[0].line, 3);
-  assert.match(result.diagnostics[0].message, /变量 var 已定义/);
-  assert.match(result.diagnostics[0].message, /\$var/);
+  assert.deepEqual(result.diagnostics, []);
 
-  // 显式 $var.A 不触发警告。
+  // 显式 $var.A 同样不产生警告。
   const correct = compileExcl(`#define . |
 var={ A="x" }
 print($var.A)
@@ -653,7 +649,7 @@ print($var.A)
   assert.deepEqual(correct.prints, ['x']);
   assert.equal(correct.xcl, '');
 
-  // CLI：warning 输出到 stderr，但退出码 0 且正常输出 XCL。
+  // CLI：不再输出 missing-$ warning，退出码 0 且正常输出 XCL。
   const cli = new URL('../src/cli.ts', import.meta.url).pathname;
   const run = spawnSync(process.execPath, [cli, 'compile', '-'], {
     input: source,
@@ -661,11 +657,10 @@ print($var.A)
   });
   assert.equal(run.status, 0, run.stderr);
   assert.equal(run.stdout, 'var | A\n');
-  assert.match(run.stderr, /:3:1: warning: .*变量 var 已定义/);
-  assert.match(run.stderr, /\$var/);
+  assert.equal(run.stderr, '');
 });
 
-test('disableWarnings and --no-warnings suppress warnings but keep errors', () => {
+test('disableWarnings and --no-warnings remain accepted and keep errors', () => {
   const source = `#define . |
 var={ A="x" }
 var.A
@@ -1382,17 +1377,36 @@ test('diagnostics from required modules keep their original file and line', () =
   }
 });
 
-test('bare identifiers are literal words; variables require $ even with the same name', () => {
+test('bare identifiers are silent literal words; type errors hint at a forgotten $', () => {
   const result = compileExcl('WIDTH:number=13\nprint(WIDTH)\nprint($WIDTH)\n');
   assert.deepEqual(result.prints, ['WIDTH', '13']);
-  assert.equal(result.diagnostics.length, 1);
-  assert.equal(result.diagnostics[0].severity, 'warning');
-  assert.equal(result.diagnostics[0].line, 2);
-  assert.match(result.diagnostics[0].message, /裸写 WIDTH 会作为文字处理/);
+  assert.deepEqual(result.diagnostics, []);
 
-  const quiet = compileExcl('WIDTH:number=13\nprint(WIDTH)\n', { disableWarnings: true });
-  assert.deepEqual(quiet.diagnostics, []);
-  assert.deepEqual(quiet.prints, ['WIDTH']);
+  const hinted = compileExcl('WIDTH:number=13\nprint(getLength(WIDTH))\n');
+  assert.equal(hinted.xcl, '');
+  assert.equal(hinted.diagnostics.length, 1);
+  assert.equal(hinted.diagnostics[0].severity, 'error');
+  assert.equal(hinted.diagnostics[0].line, 2);
+  assert.match(
+    hinted.diagnostics[0].message,
+    /getLength 需要.*得到(?:类型 )? ?word（是否忘记 "\$" ？）$/,
+  );
+
+  // 同名变量不存在时只报类型错误，不给出误导性的 $ 提示。
+  const noHint = compileExcl('print(getLength(foo))\n');
+  assert.equal(noHint.diagnostics.length, 1);
+  assert.match(noHint.diagnostics[0].message, /getLength 需要.*得到.*word$/);
+  assert.ok(!noHint.diagnostics[0].message.includes('是否忘记'));
+
+  // 正确读取 $WIDTH 时不报错。
+  const fixed = compileExcl('WIDTH:number=13\nprint(getLength($WIDTH))\n');
+  assert.ok(fixed.diagnostics.some((d) => /getLength 需要/.test(d.message)));
+  assert.ok(!fixed.diagnostics.some((d) => d.message.includes('是否忘记')));
+
+  // 未调用函数体里的静态错误也会根据当前作用域的同名变量给出提示。
+  const uncalled = compileExcl('NUM:number=1\nf=fn({ print(getLength(NUM)) })\n');
+  assert.equal(uncalled.diagnostics.length, 1);
+  assert.match(uncalled.diagnostics[0].message, /是否忘记 "\$" ？/);
 });
 
 test('uncalled function bodies are statically checked at their definition locations', () => {

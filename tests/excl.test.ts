@@ -1601,3 +1601,19 @@ print(typeof($x))
   assert.deepEqual(result.prints, ['3 |', '3 word', '|', 'null']);
   assert.equal(result.xcl, 'me | air\nme line()\nair\nme | air\n');
 });
+
+test('object field function assignments update static field types for later closures', () => {
+  const source = `a={}
+$a.a=fn(x:word { return($x) })
+$a.b=fn({ return($a.a(me)) })
+print($a.b())
+nested={}
+$nested.inner={}
+$nested.inner.x=fn({ return(water) })
+$nested.y=fn({ return($nested.inner.x()) })
+print($nested.y())
+`;
+  const result = compileExcl(source);
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.prints, ['me', 'water']);
+});

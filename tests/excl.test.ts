@@ -154,7 +154,7 @@ up(welcome)
 });
 
 test('object literals, member access, mutation and object builtins', () => {
-  const source = `o:object={ a="b", n=2 }
+  const source = `o:object={ a="b" n=2 }
 print($o)
 print($o.a)
 print($o["a"])
@@ -1005,7 +1005,7 @@ test('generic fn literals support explicit and inferred type parameters', () => 
   const source = `id=fn<T>(x:T { return($x) })
 print(typeof($id<number>(1)) typeof($id("a")) typeof($id(me)))
 print(typeof($id<word>(6)) $id<word>(6))
-pair=fn<T, U>(a:T b:U { return([$a $b]) })
+pair=fn<T U>(a:T b:U { return([$a $b]) })
 print(typeof($pair(1 "x")) $pair(me 2))
 first=fn<T>(xs:T[] { return($xs[0]) })
 print(typeof($first([1 2])) typeof($first([me air])))
@@ -1040,7 +1040,7 @@ print($id<number>(word))
   assert.match(explicitMismatch.diagnostics[0].message, /不能将类型 word 赋值给 number/);
 
   const wrongCount = compileExcl(`id=fn<T>(x:T { return($x) })
-print($id<number, word>(1))
+print($id<number word>(1))
 `);
   assert.equal(wrongCount.diagnostics.length, 1);
   assert.match(wrongCount.diagnostics[0].message, /需要 1 个类型参数，得到 2 个/);
@@ -1072,9 +1072,9 @@ print(optional.a)
   const result = compileExcl(source);
   assert.deepEqual(result.diagnostics, []);
   assert.deepEqual(result.prints, [
-    '1 x {a:number, b:string}',
+    '1 x {a:number b:string}',
     '1 {a:number}',
-    '{user:{name:string, age:number}, tags:string[]} lin b',
+    '{user:{name:string age:number} tags:string[]} lin b',
     '2',
   ]);
   assert.equal(result.xcl, '');
@@ -1100,21 +1100,21 @@ print(optional.a)
   assert.match(nestedWrong.diagnostics[0].message, /不能将类型 string 赋值给 number（对象字段 age）/);
 });
 
-test('isAssignable<To, From>() evaluates structural and union assignability', () => {
+test('isAssignable<To From>() evaluates structural and union assignability', () => {
   const source = `type<{a:number b:string}>("Item")
-print(isAssignable<{a:number}, Item>())
-print(isAssignable<Item, {a:number}>())
-print(isAssignable<number, word>())
-print(isAssignable<number|word, number>())
-print(isAssignable<number, number|word>())
-print(isAssignable<object, {a:number}>())
-print(isAssignable<{a:number}, object>())
-print(isAssignable<{a:number}, {a:number b:string}>())
-print(isAssignable<{a:number b:string}, {a:number}>())
-print(isAssignable<{a:{b:number}}, {a:{b:number}, c:number}>())
+print(isAssignable<{a:number} Item>())
+print(isAssignable<Item {a:number}>())
+print(isAssignable<number word>())
+print(isAssignable<number|word number>())
+print(isAssignable<number number|word>())
+print(isAssignable<object {a:number}>())
+print(isAssignable<{a:number} object>())
+print(isAssignable<{a:number} {a:number b:string}>())
+print(isAssignable<{a:number b:string} {a:number}>())
+print(isAssignable<{a:{b:number}} {a:{b:number} c:number}>())
 p:Item={a=1 b="x"}
-f=fn<T>(x:T { return(isAssignable<{a:number}, T>()) })
-g=fn<T>(x:T { return(isAssignable<T, Item>()) })
+f=fn<T>(x:T { return(isAssignable<{a:number} T>()) })
+g=fn<T>(x:T { return(isAssignable<T Item>()) })
 print($f($p) $g($p))
 `;
   const ok = compileExcl(source);
@@ -1137,7 +1137,7 @@ print($f($p) $g($p))
   assert.equal(wrongArgs.diagnostics.length, 1);
   assert.match(wrongArgs.diagnostics[0].message, /isAssignable 需要 2 个类型参数/);
 
-  const valueArg = compileExcl('x=isAssignable<number, number>(1)\n');
+  const valueArg = compileExcl('x=isAssignable<number number>(1)\n');
   assert.equal(valueArg.diagnostics.length, 1);
   assert.match(valueArg.diagnostics[0].message, /不接受值参数/);
 });
@@ -1161,16 +1161,36 @@ typed($p)
   const result = compileExcl(source);
   assert.deepEqual(result.diagnostics, []);
   assert.deepEqual(result.prints, [
-    '{a:number, b:string}',
+    '{a:number b:string}',
     'true false',
-    '{a:number, b:string}',
-    '{a:number, c:bool}',
+    '{a:number b:string}',
+    '{a:number c:bool}',
     'number[]',
     'number',
     'string',
-    'obj: {a:number, b:string}',
+    'obj: {a:number b:string}',
   ]);
   assert.equal(result.xcl, '');
+});
+
+test('EXCL rejects commas in separators (uses whitespace instead)', () => {
+  const sources = [
+    'p:{a:number, b:string}={a=1 b="x"}\n',
+    'x=isAssignable<number, number>()\n',
+    'id=fn<T, U>(a:T b:U { return($a) })\n',
+    'print(add(1, 2))\n',
+    'a=[1, 2]\n',
+    'o={ a=1, b=2 }\n',
+  ];
+  for (const source of sources) {
+    const result = compileExcl(source);
+    assert.equal(result.diagnostics.length, 1, source);
+    assert.match(result.diagnostics[0].message, /不使用逗号/, source);
+    assert.equal(result.xcl, '');
+  }
+  const ok = compileExcl('p:{a:number b:string}={a=1 b="x"}\nprint(isAssignable<number number>()) id=fn<T U>(a:T b:U { return([$a $b]) })\n');
+  assert.deepEqual(ok.diagnostics, []);
+  assert.deepEqual(ok.prints, ['true']);
 });
 
 test('diagnostics carry precise spans pointing at the offending token or expression', () => {

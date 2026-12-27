@@ -1273,3 +1273,38 @@ print(pack(ov(me air you)))
     '[over(me over(air you))]',
   ]);
 });
+
+test('builtin functions are first-class values and callable through aliases', () => {
+  const source = `r=return
+f=fn(... { r(me air you) })
+print(f())
+print(pack(f()))
+print(typeof(return) typeof($r))
+p=print
+p(hello)
+apply=fn(f:function x:word { return(f($x)) })
+print(apply(print hi))
+`;
+  const result = compileExcl(source);
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.prints, [
+    'me air you',
+    '[me air you]',
+    'function function',
+    'hello',
+    'hi',
+    'null',
+  ]);
+});
+
+test('bare builtin statements are rejected instead of becoming implicit returns', () => {
+  for (const source of [
+    `f=fn(... { return me air })\nprint(f())`,
+    `r=return\nf=fn(... { r me air })\nprint(f())`,
+  ]) {
+    const result = compileExcl(source);
+    assert.equal(result.prints.length, 0);
+    assert.ok(result.diagnostics.some((d) => d.message.includes('不能裸写为语句')));
+    assert.equal(result.xcl, '');
+  }
+});

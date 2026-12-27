@@ -850,3 +850,56 @@ print(eq(toWord(1) 1) eq(typeof(toWord(1)) "word"))
   const wordCall = compileExcl(`w=word(1)\n`);
   assert.ok(wordCall.diagnostics.some((d) => /未定义的函数：word/.test(d.message)));
 });
+
+test('untyped inferred bindings can be reassigned to a different type', () => {
+  const source = `f=fn(word ... {
+    v=-
+    v=$?
+    print($v)
+})
+f(me you)
+v=-
+v=[me you]
+v="text"
+v=42
+print(typeof($v))
+`;
+  const result = compileExcl(source);
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.prints, ['[me you]', 'number']);
+});
+
+test('typed bindings still enforce their declared type after inference update', () => {
+  const result = compileExcl(`v:number=1\nv=word\n`);
+  assert.equal(result.diagnostics.length, 1);
+  assert.match(result.diagnostics[0].message, /不能将类型 word 赋值给 number/);
+  assert.equal(result.diagnostics[0].line, 2);
+  assert.equal(result.diagnostics[0].col, 3);
+  assert.equal(result.diagnostics[0].length, 4);
+});
+
+test('diagnostics carry precise spans pointing at the offending token or expression', () => {
+  const cases: { source: string; line: number; col: number; length: number; message: RegExp }[] = [
+    { source: 'v:number=word\n', line: 1, col: 10, length: 4, message: /word 赋值给 number/ },
+    { source: 'x:Foo=1\n', line: 1, col: 3, length: 3, message: /未定义的类型：Foo/ },
+    { source: 'x:Array\n', line: 1, col: 3, length: 5, message: /Array 类型缺少泛型参数/ },
+    { source: 'foo(1)\n', line: 1, col: 1, length: 3, message: /未定义的函数：foo/ },
+    { source: 'n=1\n$n[0]\n', line: 2, col: 1, length: 5, message: /number 不支持下标访问/ },
+    { source: 'f=fn(a:number { return($a) })\nv=f(word)\n', line: 2, col: 5, length: 4, message: /word 赋值给 number/ },
+    { source: 'f=fn(a:number { return($a) })\nf(word)\n', line: 2, col: 3, length: 4, message: /word 赋值给 number/ },
+    { source: 'v:number[]=1\n', line: 1, col: 12, length: 1, message: /number 赋值给 number\[\]/ },
+  ];
+  for (const testCase of cases) {
+    const result = compileExcl(testCase.source);
+    assert.equal(result.diagnostics.length, 1, `${JSON.stringify(testCase.source)} diagnostics: ${JSON.stringify(result.diagnostics)}`);
+    const d = result.diagnostics[0];
+    assert.equal(d.line, testCase.line);
+    assert.equal(d.col, testCase.col);
+    assert.equal(d.length, testCase.length);
+    assert.match(d.message, testCase.message);
+  }
+  const demoResult = compileExcl(demo);
+  for (const d of demoResult.diagnostics) {
+    assert.ok((d.length ?? 0) >= 1, `demo diagnostic should have a span: ${JSON.stringify(d)}`);
+  }
+});

@@ -1308,3 +1308,76 @@ test('bare builtin statements are rejected instead of becoming implicit returns'
     assert.equal(result.xcl, '');
   }
 });
+
+test('top-level explicit call expressions keep all multi-return values', () => {
+  const source = `v:word[]=[me air you]
+f=fn({ return(unpack($v)) })
+$f()
+(unpack($v))
+o={ f=fn({ return(unpack([me air])) }) }
+$o.f()
+`;
+  const result = compileExcl(source);
+  assert.deepEqual(result.diagnostics, []);
+  assert.equal(result.xcl, 'me air you\nme air you\nme air\n');
+});
+
+test('syntax errors inside functions stay focused and missing delimiters point at the opener', () => {
+  const missingGroup = compileExcl(`f=fn(a:number {
+  x=(add($a 2)
+  print($x)
+})
+`);
+  assert.equal(missingGroup.diagnostics.length, 1, JSON.stringify(missingGroup.diagnostics));
+  assert.equal(missingGroup.diagnostics[0].line, 2);
+  assert.equal(missingGroup.diagnostics[0].col, 5);
+  assert.match(missingGroup.diagnostics[0].message, /缺少.*"\(".*"\)"/);
+
+  const missingCall = compileExcl(`f=fn(a:number {
+  print($a
+})
+`);
+  assert.equal(missingCall.diagnostics.length, 1, JSON.stringify(missingCall.diagnostics));
+  assert.equal(missingCall.diagnostics[0].line, 2);
+  assert.equal(missingCall.diagnostics[0].col, 8);
+  assert.match(missingCall.diagnostics[0].message, /缺少.*"\(".*"\)"/);
+
+  const badExpr = compileExcl(`util={}
+$util.center=fn(text:word[] width:number {
+  value:word[]=[]
+  fori(0 width 1 fn(i:number {
+    char:=$text[$i-$offset]
+  }))
+  return($value)
+})
+`);
+  assert.equal(badExpr.diagnostics.length, 1, JSON.stringify(badExpr.diagnostics));
+  assert.equal(badExpr.diagnostics[0].line, 5);
+  assert.equal(badExpr.diagnostics[0].col, 19);
+  assert.match(badExpr.diagnostics[0].message, /需要 "]"|需要.*"-"/);
+});
+
+test('diagnostics from required modules keep their original file and line', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'excl-diag-file-'));
+  try {
+    const libPath = path.join(dir, 'lib.excl');
+    fs.writeFileSync(libPath, `f=fn(x:number {\n  error("boom")\n})\nreturn({ f=$f })\n`, 'utf8');
+    const runtime = compileExcl(`lib=require("lib.excl")\n$lib.f(1)\n`, {
+      sourcePath: path.join(dir, 'main.excl'),
+    });
+    assert.equal(runtime.diagnostics.length, 1, JSON.stringify(runtime.diagnostics));
+    assert.equal(runtime.diagnostics[0].file, libPath);
+    assert.equal(runtime.diagnostics[0].line, 2);
+    assert.equal(runtime.diagnostics[0].message, 'boom');
+
+    const badPath = path.join(dir, 'bad.excl');
+    fs.writeFileSync(badPath, `x=$unknown\nreturn($x)\n`, 'utf8');
+    const compileFailure = compileExcl(`m=require("bad.excl")\n`, {
+      sourcePath: path.join(dir, 'main2.excl'),
+    });
+    assert.ok(compileFailure.diagnostics.every((d) => d.file === badPath), JSON.stringify(compileFailure.diagnostics));
+    assert.ok(compileFailure.diagnostics.some((d) => d.line === 1 && /未定义的变量：unknown/.test(d.message)));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

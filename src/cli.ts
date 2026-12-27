@@ -119,7 +119,8 @@ function main(): number {
     for (const line of result.prints) console.error(`[print] ${line}`);
   }
   for (const d of result.diagnostics) {
-    console.error(`${input.name}:${d.line}:${d.col}: ${d.severity}: ${d.message}`);
+    const sourceName = d.file ?? input.name;
+    console.error(`${sourceName}:${d.line}:${d.col}: ${d.severity}: ${d.message}`);
   }
 
   if (result.diagnostics.some((d) => d.severity === 'error')) {

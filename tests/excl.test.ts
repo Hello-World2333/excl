@@ -883,6 +883,296 @@ test('typed bindings still enforce their declared type', () => {
   assert.equal(result.diagnostics[0].length, 4);
 });
 
+test('name:Type:=expr shadows with an explicit type and keeps strict checking', () => {
+  const source = `v:word=me
+f=fn({
+  v:word[]:=[1]
+  print(typeof($v) typeof($v[0]) $v[0])
+})
+f()
+print(typeof($v) $v)
+me $v you
+`;
+  const result = compileExcl(source);
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.prints, ['array word 1', 'word me']);
+  assert.equal(result.xcl, 'me me you\n');
+
+  const wrong = compileExcl('v:word[]:=[true]\n');
+  assert.equal(wrong.diagnostics.length, 1);
+  assert.match(wrong.diagnostics[0].message, /不能将类型 bool 赋值给 word/);
+  assert.equal(wrong.xcl, '');
+
+  const strict = compileExcl('v:number:=6\nv=word\n');
+  assert.equal(strict.diagnostics.length, 1);
+  assert.match(strict.diagnostics[0].message, /不能将类型 word 赋值给 number/);
+
+  const spaced = compileExcl('v:word[] :=[1]\n');
+  assert.equal(spaced.diagnostics.length, 1);
+  assert.match(spaced.diagnostics[0].message, /:= 两侧必须紧贴/);
+});
+
+test('if conditions narrow union variable types for static checking', () => {
+  const source = `takeNum=fn(n:number { print("num" $n) })
+takeWord=fn(w:word { print("word" $w) })
+f=fn(x:number|word {
+  if(eq(typeof($x) "number") fn({ takeNum($x) }) fn({ takeWord($x) }))
+})
+f(1)
+f(me)
+truthy=fn(x:number|string|bool {
+  if(ne(typeof($x) "bool") fn({
+    if(eq(typeof($x) "number") fn({ n:number=$x print($n) }) fn({ s:string=$x print($s) }))
+  }) fn({ b:bool=$x print($b) }))
+})
+truthy(true)
+truthy(2)
+truthy("z")
+maybe=fn(x:word|null {
+  if(eq($x -) fn({ print("nil") }) fn({ w:word=$x print($w) }))
+})
+maybe(me)
+maybe(-)
+andF=fn(x:number|word flag:bool {
+  if(and(eq(typeof($x) "word") $flag) fn({ w:word=$x print($w) }))
+})
+andF(me true)
+andF(1 false)
+notF=fn(x:number|word {
+  if(not(eq(typeof($x) "number")) fn({ w:word=$x print($w) }))
+})
+notF(me)
+`;
+  const result = compileExcl(source);
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.prints, ['num 1', 'word me', 'true', '2', 'z', 'me', 'nil', 'me', 'me']);
+
+  const noNarrow = compileExcl(`takeNum=fn(n:number { print($n) })
+f=fn(x:number|word { takeNum($x) })
+f(1)
+`);
+  assert.equal(noNarrow.diagnostics.length, 1);
+  assert.match(noNarrow.diagnostics[0].message, /不能将类型 number\|word 赋值给 number（变量 x/);
+  assert.match(noNarrow.diagnostics[0].message, /收窄类型/);
+  assert.equal(noNarrow.xcl, '');
+
+  const wrongElse = compileExcl(`takeNum=fn(n:number { print($n) })
+f=fn(x:number|word {
+  if(eq(typeof($x) "number") fn({ print("n") }) fn({ takeNum($x) }))
+})
+f(me)
+`);
+  assert.equal(wrongElse.diagnostics.length, 1);
+  assert.match(wrongElse.diagnostics[0].message, /不能将类型 word 赋值给 number（变量 x/);
+});
+
+test('cast<T>() bypasses type compatibility with explicit runtime conversion', () => {
+  const source = `print(typeof(cast<number>("42")) cast<number>("42"))
+print(typeof(cast<string>(42)) cast<string>(42))
+print(typeof(cast<word>(5)) cast<word>(5))
+print(cast<bool>(0) cast<bool>(1))
+xs=cast<word[]>([1 2])
+print(typeof($xs) typeof($xs[0]) $xs[0] $xs[1])
+z=cast<number|word>("7")
+print(typeof($z) $z)
+`;
+  const result = compileExcl(source);
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.prints, [
+    'number 42',
+    'string 42',
+    'word 5',
+    'false true',
+    'array word 1 2',
+    'number 7',
+  ]);
+  assert.equal(result.xcl, '');
+
+  const numeric = compileExcl('n=cast<number>("12.5")\nprint($n)\n');
+  assert.deepEqual(numeric.diagnostics, []);
+  assert.deepEqual(numeric.prints, ['12.5']);
+
+  const bad = compileExcl('x=cast<number>("abc")\n');
+  assert.equal(bad.diagnostics.length, 1);
+  assert.match(bad.diagnostics[0].message, /cast 无法将 string 强制转换为 number/);
+
+  const missingTypeArg = compileExcl('x=cast(1)\n');
+  assert.equal(missingTypeArg.diagnostics.length, 1);
+  assert.match(missingTypeArg.diagnostics[0].message, /cast 需要 1 个类型参数/);
+});
+
+test('generic fn literals support explicit and inferred type parameters', () => {
+  const source = `id=fn<T>(x:T { return($x) })
+print(typeof($id<number>(1)) typeof($id("a")) typeof($id(me)))
+print(typeof($id<word>(6)) $id<word>(6))
+pair=fn<T, U>(a:T b:U { return([$a $b]) })
+print(typeof($pair(1 "x")) $pair(me 2))
+first=fn<T>(xs:T[] { return($xs[0]) })
+print(typeof($first([1 2])) typeof($first([me air])))
+make=fn<T>(x:T { return(fn(y:T { return([$x $y]) })) })
+g=make<word>(me)
+print($g(you))
+apply=fn<T>(x:T f:function { return($f($x)) })
+print($apply(1 fn(v:number { return(add($v 1)) })))
+`;
+  const result = compileExcl(source);
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.prints, [
+    'number string word',
+    'word 6',
+    'array [me 2]',
+    'number word',
+    '[me you]',
+    '2',
+  ]);
+  assert.equal(result.xcl, '');
+
+  const mismatch = compileExcl(`id=fn<T>(a:T b:T { return($a) })
+print($id(1 "x"))
+`);
+  assert.equal(mismatch.diagnostics.length, 1);
+  assert.match(mismatch.diagnostics[0].message, /不能将类型 string 赋值给 number/);
+
+  const explicitMismatch = compileExcl(`id=fn<T>(x:T { return($x) })
+print($id<number>(word))
+`);
+  assert.equal(explicitMismatch.diagnostics.length, 1);
+  assert.match(explicitMismatch.diagnostics[0].message, /不能将类型 word 赋值给 number/);
+
+  const wrongCount = compileExcl(`id=fn<T>(x:T { return($x) })
+print($id<number, word>(1))
+`);
+  assert.equal(wrongCount.diagnostics.length, 1);
+  assert.match(wrongCount.diagnostics[0].message, /需要 1 个类型参数，得到 2 个/);
+
+  const nonGeneric = compileExcl(`id=fn(x:any { return($x) })
+print($id<number>(1))
+`);
+  assert.equal(nonGeneric.diagnostics.length, 1);
+  assert.match(nonGeneric.diagnostics[0].message, /不是泛型函数/);
+
+  const cannotInfer = compileExcl(`make=fn<T>({ return([]) })
+print($make())
+`);
+  assert.equal(cannotInfer.diagnostics.length, 1);
+  assert.match(cannotInfer.diagnostics[0].message, /无法推导类型参数 T/);
+});
+
+test('detailed object types support field checking, nesting and structural aliases', () => {
+  const source = `type<{a:number b:string}>("Item")
+p:Item={a=1 b="x"}
+print($p.a $p.b typeof($p))
+q:{a:number}=p
+print($q.a typeof($q))
+nested:{user:{name:string age:number} tags:string[]}={user={name="lin" age=3} tags=["a" "b"]}
+print(typeof($nested) $nested.user.name $nested.tags[1])
+optional:{a:number}|null={a=2}
+print(optional.a)
+`;
+  const result = compileExcl(source);
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.prints, [
+    '1 x {a:number, b:string}',
+    '1 {a:number}',
+    '{user:{name:string, age:number}, tags:string[]} lin b',
+    '2',
+  ]);
+  assert.equal(result.xcl, '');
+
+  const wrongField = compileExcl('p:{a:number b:string}={a="1" b="x"}\n');
+  assert.equal(wrongField.diagnostics.length, 1);
+  assert.match(wrongField.diagnostics[0].message, /不能将类型 string 赋值给 number（对象字段 a）/);
+
+  const missingField = compileExcl('p:{a:number b:string}={a=1}\n');
+  assert.equal(missingField.diagnostics.length, 1);
+  assert.match(missingField.diagnostics[0].message, /对象缺少字段 b/);
+
+  const duplicate = compileExcl('p:{a:number a:string}=1\n');
+  assert.equal(duplicate.diagnostics.length, 1);
+  assert.match(duplicate.diagnostics[0].message, /对象类型字段重复：a/);
+
+  const spaced = compileExcl('p:{a: number}={a=1}\n');
+  assert.equal(spaced.diagnostics.length, 1);
+  assert.match(spaced.diagnostics[0].message, /对象类型字段的 : 必须紧贴字段类型/);
+
+  const nestedWrong = compileExcl('p:{user:{age:number}}={user={age="x"}}\n');
+  assert.equal(nestedWrong.diagnostics.length, 1);
+  assert.match(nestedWrong.diagnostics[0].message, /不能将类型 string 赋值给 number（对象字段 age）/);
+});
+
+test('isAssignable<To, From>() evaluates structural and union assignability', () => {
+  const source = `type<{a:number b:string}>("Item")
+print(isAssignable<{a:number}, Item>())
+print(isAssignable<Item, {a:number}>())
+print(isAssignable<number, word>())
+print(isAssignable<number|word, number>())
+print(isAssignable<number, number|word>())
+print(isAssignable<object, {a:number}>())
+print(isAssignable<{a:number}, object>())
+print(isAssignable<{a:number}, {a:number b:string}>())
+print(isAssignable<{a:number b:string}, {a:number}>())
+print(isAssignable<{a:{b:number}}, {a:{b:number}, c:number}>())
+p:Item={a=1 b="x"}
+f=fn<T>(x:T { return(isAssignable<{a:number}, T>()) })
+g=fn<T>(x:T { return(isAssignable<T, Item>()) })
+print($f($p) $g($p))
+`;
+  const ok = compileExcl(source);
+  assert.deepEqual(ok.diagnostics, []);
+  assert.deepEqual(ok.prints, [
+    'true',
+    'false',
+    'false',
+    'true',
+    'false',
+    'true',
+    'false',
+    'true',
+    'false',
+    'true',
+    'true true',
+  ]);
+
+  const wrongArgs = compileExcl('x=isAssignable<number>()\n');
+  assert.equal(wrongArgs.diagnostics.length, 1);
+  assert.match(wrongArgs.diagnostics[0].message, /isAssignable 需要 2 个类型参数/);
+
+  const valueArg = compileExcl('x=isAssignable<number, number>(1)\n');
+  assert.equal(valueArg.diagnostics.length, 1);
+  assert.match(valueArg.diagnostics[0].message, /不接受值参数/);
+});
+
+test('typeof expands detailed object and generic static types while keeping category comparison', () => {
+  const source = `type<{a:number b:string}>("Item")
+p:Item={a=1 b="x"}
+print(typeof($p))
+print(eq(typeof($p) "object") eq(typeof($p) "Item"))
+seen=fn<T>(x:T { return(typeof($x)) })
+print($seen($p))
+print($seen({a=2 c=true}))
+print($seen([1 2]))
+print($seen(42))
+print($seen("s"))
+typed=fn<T>(x:T {
+  if(eq(typeof($x) "object") fn({ print("obj:" typeof($x)) }))
+})
+typed($p)
+`;
+  const result = compileExcl(source);
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.prints, [
+    '{a:number, b:string}',
+    'true false',
+    '{a:number, b:string}',
+    '{a:number, c:bool}',
+    'number[]',
+    'number',
+    'string',
+    'obj: {a:number, b:string}',
+  ]);
+  assert.equal(result.xcl, '');
+});
+
 test('diagnostics carry precise spans pointing at the offending token or expression', () => {
   const cases: { source: string; line: number; col: number; length: number; message: RegExp }[] = [
     { source: 'v:number=word\n', line: 1, col: 10, length: 4, message: /word 赋值给 number/ },

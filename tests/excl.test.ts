@@ -1643,3 +1643,20 @@ print(f())`);
   assert.deepEqual(coreAliases.diagnostics, []);
   assert.deepEqual(coreAliases.prints, ['function function', 'me air']);
 });
+
+test('word-level XCL output sources pinpoint repeated and prefix-colliding words', () => {
+  const line = 'this be because thiss name benot translate by idea and translate by symbol tran';
+  const result = compileExcl(line);
+  assert.deepEqual(result.diagnostics, []);
+  assert.equal(result.xcl, `${line}\n`);
+  const words = result.xclWordSources ?? [];
+  assert.equal(words.length, 14);
+  const tran = words[words.length - 1];
+  assert.equal(tran.xclLine, 1);
+  assert.equal(tran.xclCol, line.lastIndexOf('tran') + 1);
+  assert.equal(tran.col, line.lastIndexOf('tran') + 1);
+  assert.equal(tran.xclLength, 4);
+  assert.equal(tran.length, 4);
+  const secondTranslate = words[words.length - 4];
+  assert.equal(secondTranslate.col, line.indexOf('translate', line.indexOf('translate') + 1) + 1);
+});

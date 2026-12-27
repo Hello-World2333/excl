@@ -1578,3 +1578,26 @@ test('CompileOptions.readFile overrides #include and require source for unsaved 
   assert.equal(result.xcl, 'me\n');
   assert.deepEqual(result.prints, ['42']);
 });
+
+test('macros expand inside arrays and expression primaries', () => {
+  const source = `#define - line()
+#define . |
+#define alias air
+arr:word[]=[me . alias]
+print(getLength($arr) $arr[1])
+$arr
+dash:word[]=[me - air]
+print(getLength($dash) typeof($dash[1]))
+$dash
+nested=fn({ return([me . alias]) })
+$nested()
+o:object={ a=. }
+print($o.a)
+x=-
+print(typeof($x))
+`;
+  const result = compileExcl(source);
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.prints, ['3 |', '3 word', '|', 'null']);
+  assert.equal(result.xcl, 'me | air\nme line()\nair\nme | air\n');
+});

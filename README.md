@@ -287,3 +287,24 @@ g=fn(number ... { return($@) })
 - null：`-`；数字/ null / 非 `word[]` 数组等类型不能直接插入顶层；`word[]` 在顶层现在会自动展开（demo 中仍保留 `unpack(v)` 显式展开写法）。
 - 类型：`number`、`string`、`word`、`word[]`、`Array<any>`、`word[3]`、`type<Array<word[3]>>("MyType")` 类型别名、`any`。
 - 编译期行为：`print` 编译期输出且不进入产物；`error` 与 `try` 错误处理；`rr` 自递归在编译期爆炸（无限递归）；`up(welcome)` 触发类型错误 `不能将类型 word 赋值给 any[]`；demo 中带“错误/应为/编译会爆炸”的注释是刻意标出的预期语义/诊断。
+## npm 安装与发布
+
+发布后全局安装：
+
+```bash
+npm install -g @linyun-host/excl
+excl version
+excl compile input.excl -o output.xcl
+```
+
+从仓库发布（先把仓库克隆到本机并切到 `excl` 目录）：
+
+```bash
+npm login --scope=@linyun-host
+npm ci
+npm test
+npm pack --dry-run
+npm publish --access public
+```
+
+如果版本号已存在，先修改 `package.json` 的 `version`（以及 `src/cli.ts` 的 `VERSION` 保持一致）再发布。

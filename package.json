@@ -13,6 +13,37 @@
     "compile": "node src/cli.ts compile",
     "check": "node src/cli.ts check",
     "test": "node --test tests/*.test.ts",
-    "demo": "node src/cli.ts compile examples/main.excl -o examples/main.xcl"
+    "demo": "node src/cli.ts compile examples/main.excl -o examples/main.xcl",
+    "prepublishOnly": "npm test",
+    "build": "node scripts/build.mjs",
+    "prepack": "npm run build"
+  },
+  "license": "MIT",
+  "files": [
+    "bin",
+    "dist",
+    "examples",
+    "README.md"
+  ],
+  "keywords": [
+    "EXCL",
+    "XCL",
+    "linyun",
+    "compiler",
+    "兴语"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Hello-World2333/excl.git"
+  },
+  "homepage": "https://github.com/Hello-World2333/excl#readme",
+  "bugs": {
+    "url": "https://github.com/Hello-World2333/excl/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
   }
 }

@@ -144,7 +144,7 @@ EXCL 程序顶层是 XCL 模板：
 - `name:Type=expr`：带类型声明的当前作用域新变量（也可省略 `=expr`，默认 null 并检查类型）。
 - **自动类型收窄（TS 风格）**：在 `if` 条件中静态识别 `eq(typeof($x) "number")` / `ne(...)`、`not(...)`、`and(...)`、`or(...)` 以及 `eq/ne($x -)` 的空值判断，在对应分支内临时收窄变量类型参与静态检查（嵌套 `if` 继续基于收窄结果）；分支结束恢复原类型。把未收窄的联合类型变量直接传给更窄参数会报错并提示先用 `typeof(...)` 配合 `if` 收窄。
 - `$name` 强制按变量解析；未定义报 `未定义的变量：name`。
-- 裸标识符（无 `$`）在**值位置**始终作为 XCL 词字面量，不会读取同名变量（内建函数名如 `return` 仍可作为一等函数值；但在 XCL 结构函数 `lr/ud/oi/ou/od/ol/or/our/oul/odr/odl/over/d/vd/t/q/shrink/flr/fud/fb/exp` 的操作数与修饰符位置，即使与 EXCL 内建函数重名也按 XCL 词处理，以保持 EXCL 对 XCL 的超集兼容，例如 `lr(ud(person remain eq) solidness)`）；读取变量必须写 `$name`。因此 `WIDTH:number=13` 后 `print(WIDTH)` 静默输出文字 `WIDTH`，`print($WIDTH)` 才输出 `13`；只有因此触发类型错误（如 `getLength(WIDTH)`）时，错误消息才会附带 `（是否忘记 "$" ？）` 提示。裸标识符作为调用被调用者（`f(...)`）时仍按当前作用域变量或内建函数解析，以支持 `r=return; r(x)` 和把变量命名为 `fn` 后调用 `fn(...)`。
+- 裸标识符（无 `$`）在**值位置**始终作为 XCL 词字面量，不会读取同名变量（`return`、`print` 等控制/IO 类内建名裸写仍可作为一等函数值；其余内建名如 `eq`、`add`、`get` 在普通值位置、数组、对象字段、`print(...)`、无类型赋值和 XCL 结构函数参数中按 XCL 词字面量处理，需要函数值时使用 `function` 类型期望或直接调用语法，例如 `f:function=eq`、`eq(...)`；XCL 结构函数 `lr/ud/oi/ou/od/ol/or/our/oul/odr/odl/over/d/vd/t/q/shrink/flr/fud/fb/exp` 的操作数与修饰符位置无论是否与内建函数重名都按 XCL 词处理，例如 `lr(ud(person remain eq) solidness)`）；读取变量必须写 `$name`。因此 `WIDTH:number=13` 后 `print(WIDTH)` 静默输出文字 `WIDTH`，`print($WIDTH)` 才输出 `13`；只有因此触发类型错误（如 `getLength(WIDTH)`）时，错误消息才会附带 `（是否忘记 "$" ？）` 提示。裸标识符作为调用被调用者（`f(...)`）时仍按当前作用域变量或内建函数解析，以支持 `r=return; r(x)` 和把变量命名为 `fn` 后调用 `fn(...)`。
 - `{ ... }` 创建子作用域；函数体有自己的作用域帧，闭包捕获词法作用域并按引用读取/更新。
 
 ### 5. 函数

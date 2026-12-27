@@ -1617,3 +1617,29 @@ print($nested.y())
   assert.deepEqual(result.diagnostics, []);
   assert.deepEqual(result.prints, ['me', 'water']);
 });
+
+test('bare builtin names such as eq remain usable as XCL words', () => {
+  const wordContexts = compileExcl(`w:word=eq
+[eq me]
+print(eq $w typeof($w) eq(eq eq))`);
+  assert.deepEqual(wordContexts.diagnostics, []);
+  assert.equal(wordContexts.xcl, 'eq me\n');
+  assert.deepEqual(wordContexts.prints, ['eq eq word true']);
+
+  const untyped = compileExcl(`x=eq
+print($x typeof($x))`);
+  assert.deepEqual(untyped.diagnostics, []);
+  assert.deepEqual(untyped.prints, ['eq word']);
+
+  const explicitFn = compileExcl(`f:function=eq
+print(f(1 1))`);
+  assert.deepEqual(explicitFn.diagnostics, []);
+  assert.deepEqual(explicitFn.prints, ['true']);
+
+  const coreAliases = compileExcl(`r=return
+p=print\np(typeof(return) typeof($r))
+f=fn(... { r(me air) })
+print(f())`);
+  assert.deepEqual(coreAliases.diagnostics, []);
+  assert.deepEqual(coreAliases.prints, ['function function', 'me air']);
+});

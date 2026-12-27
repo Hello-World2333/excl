@@ -1218,3 +1218,58 @@ test('diagnostics carry precise spans pointing at the offending token or express
     assert.ok((d.length ?? 0) >= 1, `demo diagnostic should have a span: ${JSON.stringify(d)}`);
   }
 });
+
+test('multi-return values expand in calls, fold to first in single-value contexts and pack explicitly', () => {
+  const source = `multi=fn(... { return(me air you) })
+print(multi())
+x=multi()
+print($x)
+print(pack(multi()))
+print(pack(unpack([one two three])))
+nums=fn(... { return(1 2 3) })
+z=nums()
+print($z)
+print(pack(nums()))
+sum3=fn(... { return($@) })
+print(pack(sum3(unpack([a b c]))))
+`;
+  const result = compileExcl(source);
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.prints, [
+    'me air you',
+    'me',
+    '[me air you]',
+    '[one two three]',
+    '1',
+    '[1 2 3]',
+    '[a b c]',
+  ]);
+});
+
+test('unpack(array) spreads into user function parameters ($@/$?) and enables ov recursion', () => {
+  const source = `ov=fn(... {
+    v:word[]:=$@
+    if(gt(getLength($v) 1) fn({
+        w=$v[0]
+        del($v 0)
+        return(over($w ov(unpack($v))))
+    }) fn({
+        return($v[0])
+    }))
+})
+print(ov(me))
+print(ov(me air))
+print(ov(me air you))
+print(ov(me air you he))
+print(pack(ov(me air you)))
+`;
+  const result = compileExcl(source);
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.prints, [
+    'me',
+    'over(me air)',
+    'over(me over(air you))',
+    'over(me over(air over(you he)))',
+    '[over(me over(air you))]',
+  ]);
+});

@@ -1478,3 +1478,54 @@ test('uncalled function errors in required modules keep module file and line', (
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('XCL structural calls keep builtin-named words as XCL words', () => {
+  // eq 同时也是 EXCL 内建函数名，但在 XCL 结构函数参数里它是普通 word/修饰符。
+  const nested = compileExcl('lr(ud(person remain eq) solidness)');
+  assert.deepEqual(nested.diagnostics, []);
+  assert.equal(nested.xcl, 'lr(ud(person remain eq) solidness)\n');
+
+  const viaVar = compileExcl('m:word=toWord("eq")\nlr(ud(person remain $m) solidness)');
+  assert.deepEqual(viaVar.diagnostics, []);
+  assert.equal(viaVar.xcl, 'lr(ud(person remain eq) solidness)\n');
+
+  const inFn = compileExcl('render=fn({ lr(ud(person remain eq) solidness) })\n');
+  assert.deepEqual(inFn.diagnostics, []);
+
+  // 真正的内建函数值仍可作为一等值传递。
+  const builtinValue = compileExcl('r=return\nf=fn(x:number { r($x) })\nprint(f(7))');
+  assert.deepEqual(builtinValue.diagnostics, []);
+  assert.deepEqual(builtinValue.prints, ['7']);
+});
+
+test('#include diagnostics and output line sources preserve original locations', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'excl-include-map-'));
+  try {
+    const mainPath = path.join(dir, 'main.excl');
+    const libPath = path.join(dir, 'lib.excl');
+    const libText = 'me water\n';
+    fs.writeFileSync(libPath, libText, 'utf8');
+    const mainText = '#include "lib.excl"\n// keep line\nbad:number="oops"\n';
+    fs.writeFileSync(mainPath, mainText, 'utf8');
+    const result = compileExcl(mainText, { sourcePath: mainPath });
+    assert.equal(result.xcl, '');
+    const err = result.diagnostics.find((d) => d.severity === 'error');
+    assert.ok(err, JSON.stringify(result.diagnostics));
+    assert.equal(err.line, 3);
+    assert.match(err.message, /不能将类型 string 赋值给 number/);
+
+    const okPath = path.join(dir, 'ok.excl');
+    const okText = '#include "lib.excl"\nme air\n';
+    fs.writeFileSync(okPath, okText, 'utf8');
+    const ok = compileExcl(okText, { sourcePath: okPath });
+    assert.deepEqual(ok.diagnostics, []);
+    assert.equal(ok.xcl, 'me water\nme air\n');
+    assert.equal(ok.xclLineSources?.length, 2);
+    assert.equal(ok.xclLineSources?.[0].file, libPath);
+    assert.equal(ok.xclLineSources?.[0].line, 1);
+    assert.equal(ok.xclLineSources?.[1].file, okPath);
+    assert.equal(ok.xclLineSources?.[1].line, 2);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -851,25 +851,30 @@ print(eq(toWord(1) 1) eq(typeof(toWord(1)) "word"))
   assert.ok(wordCall.diagnostics.some((d) => /未定义的函数：word/.test(d.message)));
 });
 
-test('untyped inferred bindings can be reassigned to a different type', () => {
-  const source = `f=fn(word ... {
-    v=-
-    v=$?
-    print($v)
-})
-f(me you)
-v=-
-v=[me you]
-v="text"
-v=42
-print(typeof($v))
-`;
-  const result = compileExcl(source);
-  assert.deepEqual(result.diagnostics, []);
-  assert.deepEqual(result.prints, ['[me you]', 'number']);
+test('untyped inferred bindings keep their inferred type; := rebinds/shadowes with a new type', () => {
+  const bad = compileExcl(`f=fn(word ... {\n    v=-\n    v=$?\n})\nf(me you)\n`);
+  assert.equal(bad.diagnostics.length, 1);
+  assert.equal(bad.diagnostics[0].line, 3);
+  assert.equal(bad.diagnostics[0].col, 7);
+  assert.equal(bad.diagnostics[0].length, 2);
+  assert.match(bad.diagnostics[0].message, /不能将类型 word\[\] 赋值给 null/);
+  assert.match(bad.diagnostics[0].message, /遮蔽赋值 v:=\.\.\./);
+
+  const good = compileExcl(`f=fn(word ... {\n    v=-\n    v:=$?\n    print($v)\n})\nf(me you)\n`);
+  assert.deepEqual(good.diagnostics, []);
+  assert.deepEqual(good.prints, ['[me you]']);
+
+  const shadow = compileExcl(`v=-\nv:=[me you]\nv:="text"\nprint(typeof($v))\n`);
+  assert.deepEqual(shadow.diagnostics, []);
+  assert.deepEqual(shadow.prints, ['string']);
+
+  const stillChecked = compileExcl(`v=-\nv=[me you]\n`);
+  assert.equal(stillChecked.diagnostics.length, 1);
+  assert.match(stillChecked.diagnostics[0].message, /不能将类型 word\[\] 赋值给 null/);
+  assert.match(stillChecked.diagnostics[0].message, /遮蔽赋值 v:=\.\.\./);
 });
 
-test('typed bindings still enforce their declared type after inference update', () => {
+test('typed bindings still enforce their declared type', () => {
   const result = compileExcl(`v:number=1\nv=word\n`);
   assert.equal(result.diagnostics.length, 1);
   assert.match(result.diagnostics[0].message, /不能将类型 word 赋值给 number/);

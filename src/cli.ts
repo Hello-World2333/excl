@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { compileExcl } from './compiler.ts';
 
-const VERSION = '0.1.23';
+const VERSION = '0.1.24';
 
 function usage(): string {
   return `EXCL 编译器 ${VERSION}

@@ -1739,3 +1739,43 @@ test('minus is no longer a null literal and null is reserved', () => {
   const reserved = compileExcl(`null=1\n`);
   assert.ok(reserved.diagnostics.some((d) => /null 是空值关键字/.test(d.message)));
 });
+
+test('modifier types behave like enums for user-defined parameters and aliases', () => {
+  const source = `type<modifier<eq first>>("SplitMode")
+pick=fn(m:SplitMode {
+  print(typeof($m) $m)
+  return($m)
+})
+x=lr(me you pick(eq))
+y=lr(me you pick(first))
+po=or(me air)
+print(typeof($x) $x)
+print(typeof($y) $y)
+print(typeof($po) $po)
+`;
+  const result = compileExcl(source);
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.prints, ['modifier<eq first> eq', 'modifier<eq first> first', 'word lr(me you eq)', 'word lr(me you first)', 'word or(me air)']);
+
+  const bad = compileExcl(`f=fn(m:modifier<eq first> { return($m) })\nf(air)\n`);
+  assert.ok(bad.diagnostics.some((d) => /modifier<eq first>/.test(d.message) && /air/.test(d.message)));
+  assert.equal(bad.xcl, '');
+
+  const wordVar = compileExcl(`w:word=eq\nf=fn(m:modifier<eq first> { return($m) })\nf($w)\n`);
+  assert.ok(wordVar.diagnostics.some((d) => /不能将类型 word 赋值给 modifier<eq first>/.test(d.message)));
+
+  const aliasWiden = compileExcl(`type<modifier<eq first>>("SplitMode")\nf=fn(m:SplitMode { return($m) })\nw:word=f(eq)\nprint($w)\n`);
+  assert.deepEqual(aliasWiden.diagnostics, []);
+  assert.deepEqual(aliasWiden.prints, ['eq']);
+});
+
+test('or remains available both as boolean or and XCL structural or', () => {
+  const result = compileExcl(`a=or(false true false)
+b=or(false false)
+c=or(me air)
+d=or(me air more)
+print($a $b $c $d)
+`);
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.prints, ['true false or(me air) or(me air more)']);
+});

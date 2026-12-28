@@ -96,7 +96,7 @@ excl/
 - 赋值/声明运算符与两侧：`x=1`、`x:=1`、`x:Type`、`x:Type=1`；类型声明的冒号两侧必须紧贴（`x: number` 报错，`x : number` 不会被当作类型声明）。
 - 调用与函数字面量：`f(...)`、`fn(...)`、`type<...>`、`type` 声明各符号都紧贴。
 - 后缀访问：`arr[i]` 的 `[` 紧贴左侧；成员访问 `obj.key` 的 `.` 两侧紧贴。
-- 类型语法：`Array<T>`、`word[]`、`word[N]`、`T[N]` 内部各符号紧贴（`Array <word>`、`word [3]` 都会报错）。
+- 类型语法：`Array<T>`、`word[]`、`word[N]`、`T[N]`、`modifier<eq first>` 内部各符号紧贴（`Array <word>`、`word [3]`、`modifier <eq>` 都会报错）；`modifier<...>` 的成员用空白分隔，不使用逗号。
 - 函数参数：`name:Type` 与参数默认值 `name:Type=default` 紧贴；可变形参 `Type ...` 仍允许 `...` 与类型之间留空白（demo 用法）。
 
 **允许空白的上下文**：
@@ -132,8 +132,9 @@ EXCL 程序顶层是 XCL 模板：
 | 联合类型 | 用 `|` 连接多个类型，如 `number|string`、`Array<number|string>`、`(number|string)[]`；赋值时满足任一成员即可 |
 | `object` | 动态键值对象，字面量 `{ a="b" n=2 }`；键为标识符或字符串，值可为任意类型；`$o.a` / `$o["a"]` 读写。也支持细粒度对象类型 `{a:number b:string}`（字段间用空白分隔，字段冒号必须紧贴，可嵌套）；`object` 是宽泛对象类型，细粒度对象类型可赋给 `object`，反之不行 |
 | 函数 | `fn(...)` 字面量；函数类型名统一为 `function` |
+| `modifier` / `modifier<...>` | 修饰符枚举类型：`modifier` 接受全部内建修饰符词（`eq first second spaced tight tighter more less tiny`）；`modifier<eq first>` 只接受列出的词。字面量可直接传给修饰符参数（也用于赋值、数组元素、对象字段、默认参数）；普通 `word` 变量不能隐式传入，需声明为对应 `modifier` 类型或 `cast<modifier<...>>(...)`。修饰符值可赋给 `word`，可继续传给 XCL 结构函数；`typeof` 返回 `modifier` 或 `modifier<...>` |
 
-- 类型别名：`type<Array<word[3]>>("MyType")`，之后可写 `ls:MyType=[...]`。
+- 类型别名：`type<Array<word[3]>>("MyType")`，之后可写 `ls:MyType=[...]`；修饰符枚举同样可定义别名：`type<modifier<eq first>>("SplitMode")`，参数写成 `m:SplitMode`。
 - 联合类型：`number|string` 表示满足任一成员类型即可；支持多成员 `number|string|bool`、括号数组 `(number|string)[]`、泛型参数 `Array<number|string>` 以及别名 `type<number|string>("NumStr")`；`|` 两侧空白可省略也可保留，类型声明末尾的 `=` 仍必须紧贴类型。
 - 联合类型包含 `number` 与 `word` 时，数字字面量默认是 `number`；需要该位置为文字词时显式写 `toWord(1)`：`arr:(number|word)[]=[1 toWord(1)]`，得到第一项 number、第二项 word。
 - `true` / `false` 是布尔字面量关键字，可用于任意表达式、数组、对象、默认参数与返回值；不能作为变量名或参数名（`$true`、`true=1` 都会报错）。顶层模板裸写 `true`/`false` 仍遵循顶层裸词规则。`null` 是空值字面量/类型关键字，可用于表达式、数组、对象、默认参数与返回值；`$null`、`null=1` 等变量用法报错，顶层裸写 `null` 按空值表达式处理而不是 XCL 词。
@@ -205,7 +206,7 @@ g=fn(number ... { return($@) })
 | `lt(a b)` / `gt(a b)` / `le(a b)` / `ge(a b)` | 两个 number 比较，返回 bool |
 | `eq(a b)` / `ne(a b)` | 深比较（支持数组/对象递归），返回 bool |
 | `not(x)` | 按真值取反，返回 bool（空数组/空对象/null/0/空字符串/空 bool 为假） |
-| `and(a b ...)` / `or(a b ...)` | 逻辑与/或，按真值判断并短路求值，返回 bool；至少 1 个参数 |
+| `and(a b ...)` / `or(a b ...)` | 逻辑与/或，按真值判断并短路求值，返回 bool；至少 1 个参数。`or` 同时是 XCL 二元结构函数：调用参数为 2~3 个且前两个（及可选第三个修饰符）都是 word/数字字面量或静态类型为 word/modifier 时按 XCL 组装（如 `or(me air)`、`or(me air more)`），否则按布尔或（如 `or(false true)`、`or($bool1 $bool2)`） |
 | `nand(a b ...)` / `nor(a b ...)` | 逻辑与非/或非，按真值判断并短路求值，返回 bool；至少 1 个参数 |
 | `xor(a b ...)` / `xnor(a b ...)` | 异或/同或，按真值统计奇偶，返回 bool；至少 1 个参数（`xor` 奇数个真为真，`xnor` 偶数个真为真） |
 | `toBool(x)` | 按真值规则转换为 bool |
@@ -242,7 +243,7 @@ g=fn(number ... { return($@) })
 | `while(condFn bodyFn)` | 编译期循环；两个参数都是返回条件/执行体的 thunk |
 | `try(bodyFn handlerFn)` | 捕获编译期错误并以错误字符串调用 `handlerFn(err:string)` |
 | `line()` | 无参数，返回特殊 `word` 值 `newline`；可进入 `word[]` 和自定义函数词流，顶层输出时转换为换行标记 |
-| XCL 结构 | `exp(word number)`、二元 `lr/ud/oi/ou/od/ol/or/our/oul/odr/odl/over`、一元 `d/vd/t/q/shrink/flr/fud/fb`；修饰符作为第三个 word 参数（`lr(me you tight)`、`oi(me air more)` 等） |
+| XCL 结构 | `exp(word number)`、二元 `lr/ud/oi/ou/od/ol/or/our/oul/odr/odl/over`、一元 `d/vd/t/q/shrink/flr/fud/fb`；修饰符作为第三个 word 参数（`lr(me you tight)`、`oi(me air more)` 等）。用户函数的 `modifier` / `modifier<...>` 参数可接收并传递修饰符值 |
 
 `line()` 返回特殊 `word` 值 `newline`，因此可放入 `word[]`、作为参数/返回值经用户函数传递；顶层输出 `newline` 时转换为换行。`newline` 不能作为 XCL 结构函数的参数。XCL 结构函数参数必须是 `word`，返回值也是普通 `word`（复合词文本），因此可赋给 `word` 变量、放进 `word[]`、作为函数参数传递，也可直接作为顶层模板单元输出；EXCL 不再区分单独的 glyph 类型。
 

@@ -1853,3 +1853,102 @@ print($f(2 3) $g(1 "a" "b") isAssignable<fn(number)->number fn(number)->number>(
   assert.ok(badRecord.diagnostics.some((d) => /不能将类型 string 赋值给 number/.test(d.message)));
   assert.equal(badRecord.xcl, '');
 });
+
+test('function overloads dispatch by runtime argument count and types', () => {
+  const source = `show=fn(x:number { return("num") })
+show=fn(x:string { return("str") })
+show=fn(x:any { return("any") })
+pick=fn(x:"a" { return("literal") })
+pick=fn(x:string { return("string") })
+u=fn(x:number|string { return("union") })
+u=fn(x:number { return("number") })
+obj=fn(x:{name:string} { return("named") })
+obj=fn(x:{name:string age:number} { return("aged") })
+obj=fn(x:object { return("obj") })
+arr=fn(x:number[2] { return("pair") })
+arr=fn(x:number[] { return("list") })
+gen=fn<T>(x:T { return("generic") })
+gen=fn(x:number { return("concrete") })
+fmt=fn(a:string b:number=1 { return(add($a toString($b))) })
+fmt=fn(a:string b:string { return(add($a $b)) })
+collect=fn(number ... { return(toString(getLength($?))) })
+collect=fn(string ... { return(add("s" toString(getLength($?)))) })
+mod=fn(x:modifier<eq first> { return("mod") })
+mod=fn(x:word { return("word") })
+o={call=$show}
+back=fn({ return($pick) })
+print($show(1) $show("x") $show(true) $pick("a") $pick("b") $u(1) $u("x") $obj({name="A"}) $obj({name="A" age=2}) $obj({x=1}) $arr([1 2]) $arr([1 2 3]) $gen(1) $gen("x") $fmt("a") $fmt("a" "b") $collect(1 2) $collect("a" "b") $mod(eq) $mod(air) $o.call(2) $back()("a"))
+`;
+  const result = compileExcl(source);
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.prints, ['num str any literal string number union named aged obj pair list concrete generic a1 ab 2 s2 mod word num literal']);
+});
+
+test('function overloads report duplicate, ambiguous and unmatched calls', () => {
+  const duplicate = compileExcl(`f=fn(x:number { return("n") })
+f=fn(y:number { return("s") })
+`);
+  assert.ok(duplicate.diagnostics.some((d) => /函数 f 已存在相同签名的重载：f\(number\)/.test(d.message)));
+  assert.equal(duplicate.xcl, '');
+
+  const ambiguous = compileExcl(`f=fn(x:number|string { return("a") })
+f=fn(x:number|bool { return("b") })
+print($f(1))
+`);
+  assert.ok(ambiguous.diagnostics.some((d) => /重载调用有歧义：参数 \(number\) 同时匹配 f\(number\|string\)、f\(number\|bool\)/.test(d.message)));
+  assert.equal(ambiguous.xcl, '');
+
+  const unmatched = compileExcl(`f=fn(x:number { return("n") })
+f=fn(x:string { return("s") })
+print(f(true))
+`);
+  assert.ok(unmatched.diagnostics.some((d) => /函数 f 没有匹配的重载：参数 \(bool\)（候选：f\(number\)、f\(string\)）/.test(d.message)));
+  assert.equal(unmatched.xcl, '');
+});
+
+test('function overloads are statically checked in uncalled function bodies', () => {
+  const valid = compileExcl(`outer=fn({
+  f=fn(x:number { return("n") })
+  f=fn(x:string { return("s") })
+  return($f(1))
+})
+print("ok")
+`);
+  assert.deepEqual(valid.diagnostics, []);
+  assert.deepEqual(valid.prints, ['ok']);
+
+  const badCall = compileExcl(`f=fn(x:number { return("n") })
+f=fn(x:string { return("s") })
+use=fn({
+  return($f(true))
+})
+print("ok")
+`);
+  assert.equal(badCall.xcl, '');
+  assert.ok(badCall.diagnostics.some((d) => d.line === 4 && /函数 f 没有匹配的重载：参数 \(bool\)/.test(d.message)));
+
+  const badLocalDuplicate = compileExcl(`g=fn({
+  f=fn(x:number { return(1) })
+  f=fn(y:number { return(2) })
+  return($f(1))
+})
+print("ok")
+`);
+  assert.equal(badLocalDuplicate.xcl, '');
+  assert.ok(badLocalDuplicate.diagnostics.some((d) => d.line === 3 && /函数 f 已存在相同签名的重载：f\(number\)/.test(d.message)));
+});
+
+test('function overload groups work as values and := resets them', () => {
+  const source = `a=fn(x:string { return(1) })
+a=fn(x:number { return("n") })
+g:fn(number)->string=$a
+apply=fn(fn:fn(number)->string { return($fn(7)) })
+f=fn(x:number { return("n") })
+f=fn(x:string { return("s") })
+f:=fn(x:bool { return("b") })
+print($g(5) $apply($a) $f(true))
+`;
+  const result = compileExcl(source);
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.prints, ['n n b']);
+});

@@ -133,8 +133,13 @@ EXCL 程序顶层是 XCL 模板：
 | `object` | 动态键值对象，字面量 `{ a="b" n=2 }`；键为标识符或字符串，值可为任意类型；`$o.a` / `$o["a"]` 读写。也支持细粒度对象类型 `{a:number b:string}`（字段间用空白分隔，字段冒号必须紧贴，可嵌套）；`object` 是宽泛对象类型，细粒度对象类型可赋给 `object`，反之不行 |
 | 函数 | `fn(...)` 字面量；函数类型名统一为 `function` |
 | `modifier` / `modifier<...>` | 修饰符枚举类型：`modifier` 接受全部内建修饰符词（`eq first second spaced tight tighter more less tiny`）；`modifier<eq first>` 只接受列出的词。字面量可直接传给修饰符参数（也用于赋值、数组元素、对象字段、默认参数）；普通 `word` 变量不能隐式传入，需声明为对应 `modifier` 类型或 `cast<modifier<...>>(...)`。修饰符值可赋给 `word`，可继续传给 XCL 结构函数；`typeof` 返回 `modifier` 或 `modifier<...>` |
+| 字面量类型 | 数字、字符串、布尔字面量可直接作为类型：`x:1|2=2`、`s:"x"|"y"="y"`、`b:true=true`；字面量可赋给对应原语类型，原语不能赋给字面量（`1|2` 只接受 1 或 2） |
+| 函数签名类型 | `fn(number string)->bool`、`fn(number ...string)->word`；`fn(` 紧贴、参数空白分隔、`)` 紧贴最后参数、`)` 紧跟 `->`、`->` 紧跟返回类型；联合参数/返回用括号分组，如 `fn((number|string))->bool`。赋值/传参按参数逆变、返回协变检查，函数体内 `return` 按签名返回类型静态检查 |
+| `Record<K V>` | 键值对象类型，如 `Record<string number>`、`Record<"a"|"b" number>`；键类型可为 `string`、数字/字符串字面量或其联合，值类型递归检查；对象字面量在 `Record` 期望下逐键校验，`typeof` 返回 `Record<...>` |
 
-- 类型别名：`type<Array<word[3]>>("MyType")`，之后可写 `ls:MyType=[...]`；修饰符枚举同样可定义别名：`type<modifier<eq first>>("SplitMode")`，参数写成 `m:SplitMode`。
+- 类型别名：`type<Body>("Name")`（如 `type<Array<word[3]>>("MyType")`、`type<{a:number b:string}>("Item")`），之后可写 `ls:MyType=[...]`；修饰符枚举同样可定义别名：`type<modifier<eq first>>("SplitMode")`，参数写成 `m:SplitMode`。
+- 参数化类型别名：`type<T U>(Body)("Name")`，`<` 紧跟 `type`，类型参数空白分隔，`>(` 与 `)(` 均紧贴，例如 `type<T>(T[])("List")`、`type<K V>(Record<K V>)("Map")`，使用时写 `List<number>`、`Map<string number>`。
+- 递归类型：别名可在对象字段、数组、函数签名、`Record` 等构造器内部引用自身或互相引用，例如 `type<{value:number next:Node|null}>("Node")`、`type<T>({value:T next:Node<T>|null})("Node")`；直接无构造器成环（如 `type<Loop>("Loop")`）报 `类型别名成环：Loop`，展开预算 512 防止无限展开。
 - 联合类型：`number|string` 表示满足任一成员类型即可；支持多成员 `number|string|bool`、括号数组 `(number|string)[]`、泛型参数 `Array<number|string>` 以及别名 `type<number|string>("NumStr")`；`|` 两侧空白可省略也可保留，类型声明末尾的 `=` 仍必须紧贴类型。
 - 联合类型包含 `number` 与 `word` 时，数字字面量默认是 `number`；需要该位置为文字词时显式写 `toWord(1)`：`arr:(number|word)[]=[1 toWord(1)]`，得到第一项 number、第二项 word。
 - `true` / `false` 是布尔字面量关键字，可用于任意表达式、数组、对象、默认参数与返回值；不能作为变量名或参数名（`$true`、`true=1` 都会报错）。顶层模板裸写 `true`/`false` 仍遵循顶层裸词规则。`null` 是空值字面量/类型关键字，可用于表达式、数组、对象、默认参数与返回值；`$null`、`null=1` 等变量用法报错，顶层裸写 `null` 按空值表达式处理而不是 XCL 词。
@@ -278,7 +283,7 @@ g=fn(number ... { return($@) })
 3. **裸标识符语义**：值位置的裸标识符始终是 XCL 词字面量（内建函数名除外），不读取同名变量；读取变量必须写 `$name`，与已定义变量同名时静默作为文字；若引发类型错误则在报错中提示可能漏写 `$`。调用被调用者位置的裸标识符仍会解析变量函数/内建函数；未定义函数在调用位置报错。
 4. **赋值三态**：`=` 更新最近绑定否则声明；`:=` 强制当前作用域遮蔽；`name:Type=...` 带类型声明；并规定块/函数/闭包作用域与按引用数组语义。
 5. **函数细节**：默认参数、无名/有名可变参数、`$@`/`$?`、仅末位调用表达式隐式返回（保留多返回值；裸内建函数语句报错而非隐式返回）、内建函数为一等函数值可赋值/传参/别名调用、IIFE、递归深度与循环次数上限；多返回值不自动打包成数组，单值上下文只取第一个值，调用实参展开，`pack(...)` 显式打包。
-6. **类型系统细节**：`Array<T>` 与 `T[]` 等价、`T[N]` 固定长度、`type<T>("Name")` 类型别名、`|` 联合类型（含括号数组、泛型参数、别名、协变赋值检查）、`true`/`false` 布尔字面量与 `bool` 类型、`any` 协变、固定长度校验、细粒度对象类型 `{a:number b:string}` 与结构宽度兼容、`typeof` 展开类型与类别比较双语义、`cast<T>` 强制转换、`isAssignable<To From>()` 类型兼容检查、`fn<T>` 泛型函数及静态实参推导、错误消息中的类型显示（如 `Array<any>` 显示为 `any[]`、联合类型显示为 `number|string`）。
+6. **类型系统细节**：`Array<T>` 与 `T[]` 等价、`T[N]` 固定长度、`type<Body>("Name")` 与参数化 `type<T U>(Body)("Name")` 类型别名、递归/互递归别名、字面量类型、`fn(...)->Ret` 函数签名类型、`Record<K V>` 键值对象类型、`|` 联合类型（含括号数组、泛型参数、别名、协变赋值检查）、`true`/`false` 布尔字面量与 `bool` 类型、`any` 协变、固定长度校验、细粒度对象类型 `{a:number b:string}` 与结构宽度兼容、`typeof` 展开类型与类别比较双语义、`cast<T>` 强制转换、`isAssignable<To From>()` 类型兼容检查、`fn<T>` 泛型函数及静态实参推导、错误消息中的类型显示（如 `Array<any>` 显示为 `any[]`、联合类型显示为 `number|string`）。
 7. **内建函数完整语义**：`join`/`pack` 扁平拼接、`unpack` 多返回值、算术/比较/字符串/数组/对象辅助函数、布尔运算 `not/and/or/xor/nand/nor/xnor` 与 `toBool` 转换、`if/while/try` 的 thunk 约定、`try` 捕获范围、`error` 原样消息、`print` 输出流、`getKeys` 数组返回整数数组/对象返回字符串键、`eq` 深比较对象与数组、字符串按码点索引。
 8. **数组与对象规则**：数组越界读返回 null、允许 `i==length` 追加、下标赋值类型检查、数组作下标时返回 null、数组引用共享；`object` 是动态键值映射，对象字面量 `{ a="b" }` 在表达式位置解析、支持 `$o.a`/`$o["a"]` 与下标赋值，对象引用共享、键为 string/word/整数，`merge` 浅合并不改入参，`getLength`/`getKeys`/`contains`/`has`/`get`/`set`/`del`/`keys`/`values` 均支持对象。
 9. **XCL 直通的调用约定**：XCL 结构函数可直接当普通函数调用（空白分隔参数），修饰符作为第三个裸词参数并做合法性检查，输出规范化 XCL（`exp` 第二参数带显式正负号）；`line()` 返回特殊词 `newline`，可在词流中经自定义函数传递，顶层输出时转成换行，不能作为 XCL 字形参数。

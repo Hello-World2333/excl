@@ -1779,3 +1779,77 @@ print($a $b $c $d)
   assert.deepEqual(result.diagnostics, []);
   assert.deepEqual(result.prints, ['true false or(me air) or(me air more)']);
 });
+
+test('literal and parameterized type aliases', () => {
+  const source = `type<T>(T[])("List")
+type<K V>(Record<K V>)("Map")
+a:1|2=2
+b:true=true
+c:"x"|"y"="y"
+l:List<number>=[1 2]
+m:Map<string number>={x=1 y=2}
+print(isAssignable<1|2 1>() isAssignable<"x"|"y" "z">() typeof($m))
+`;
+  const result = compileExcl(source);
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.prints, ['true false Record<string number>']);
+
+  const badLiteral = compileExcl(`a:1|2=3\n`);
+  assert.ok(badLiteral.diagnostics.some((d) => /赋值给 1\|2/.test(d.message)));
+  assert.equal(badLiteral.xcl, '');
+
+  const badAlias = compileExcl(`type<T>(T[])("List")\nx:List<number>=[me]\n`);
+  assert.ok(badAlias.diagnostics.some((d) => d.severity === 'error'));
+  assert.equal(badAlias.xcl, '');
+});
+
+test('recursive and mutually recursive aliases', () => {
+  const source = `type<{value:number next:Node|null}>("Node")
+n:Node={value=1 next={value=2 next=null}}
+print(typeof($n) $n.next.value)
+r:Record<string number>={a=1 b=2}
+k:Record<"a"|"b" number>=$r
+print($k.b)
+`;
+  const result = compileExcl(source);
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.prints, ['{value:number next:Node|null} 2', '2']);
+
+  const bad = compileExcl(`type<{value:number next:Node|null}>("Node")\nn:Node={value=1 next={value="s" next=null}}\n`);
+  assert.ok(bad.diagnostics.some((d) => /不能将类型 string 赋值给 number/.test(d.message)));
+  assert.equal(bad.xcl, '');
+
+  const mutual = compileExcl(`type<{b:B|null}>("A")\ntype<{a:A|null}>("B")\nx:A={b=null}\nprint(typeof($x))\n`);
+  assert.deepEqual(mutual.diagnostics, []);
+  assert.deepEqual(mutual.prints, ['{b:{a:A|null}|null}']);
+
+  const directCycle = compileExcl(`type<Loop>("Loop")\nx:Loop=1\n`);
+  assert.ok(directCycle.diagnostics.some((d) => /类型别名成环：Loop/.test(d.message)));
+  assert.equal(directCycle.xcl, '');
+});
+
+test('function signature and Record types are checked at runtime and statically', () => {
+  const source = `sum2=fn(a:number b:number { return(add($a $b)) })
+f:fn(number number)->number=$sum2
+g:fn(number ...string)->word=fn(a:number string ... { return(ok) })
+print($f(2 3) $g(1 "a" "b") isAssignable<fn(number)->number fn(number)->number>())
+`;
+  const result = compileExcl(source);
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.prints, ['5 ok true']);
+
+  const badReturn = compileExcl(`f:fn(number number)->number=fn(a:number b:number { return("s") })\n`);
+  assert.ok(badReturn.diagnostics.some((d) => /不能将类型 string 赋值给 number/.test(d.message)));
+  assert.equal(badReturn.xcl, '');
+
+  const badReturnViaVar = compileExcl(`sum2=fn(a:number b:number { return("s") })\nf:fn(number number)->number=$sum2\nprint($f(1 2))\n`);
+  assert.ok(badReturnViaVar.diagnostics.some((d) => /返回值/.test(d.message)));
+  assert.equal(badReturnViaVar.xcl, '');
+
+  const badParam = compileExcl(`f:fn(number)->number=fn(a:number { return($a) })\nx:fn(string)->number=$f\n`);
+  assert.ok(badParam.diagnostics.some((d) => /不能将类型 fn\(number\)->number 赋值给 fn\(string\)->number/.test(d.message)));
+
+  const badRecord = compileExcl(`r:Record<string number>={a=1 b="s"}\n`);
+  assert.ok(badRecord.diagnostics.some((d) => /不能将类型 string 赋值给 number/.test(d.message)));
+  assert.equal(badRecord.xcl, '');
+});

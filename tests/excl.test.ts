@@ -1660,3 +1660,41 @@ test('word-level XCL output sources pinpoint repeated and prefix-colliding words
   const secondTranslate = words[words.length - 4];
   assert.equal(secondTranslate.col, line.indexOf('translate', line.indexOf('translate') + 1) + 1);
 });
+
+test('input and hasInput consume compile-provided lines and treat missing input as empty', () => {
+  const withInput = compileExcl(`print(hasInput())
+a=input()
+print(typeof($a) $a)
+b=input()
+print(typeof($b) $b hasInput())
+c=input()
+print(typeof($c) eq($c -))`, { input: 'foo\nbar\n' });
+  assert.deepEqual(withInput.diagnostics, []);
+  assert.deepEqual(withInput.prints, ['true', 'string foo', 'string bar false', 'null true']);
+
+  const empty = compileExcl(`x=input()
+print(hasInput() typeof($x))
+if(eq($x -) fn({ print(empty) }) fn({ print($x) }))`);
+  assert.deepEqual(empty.diagnostics, []);
+  assert.deepEqual(empty.prints, ['false null', 'empty']);
+
+  const emptyLine = compileExcl(`line=input()
+print(typeof($line) getLength($line) hasInput())`, { input: '\n' });
+  assert.deepEqual(emptyLine.diagnostics, []);
+  assert.deepEqual(emptyLine.prints, ['string 0 false']);
+});
+
+test('input stream is shared across required modules', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'excl-input-module-'));
+  try {
+    const modPath = path.join(dir, 'mod.excl');
+    const mainPath = path.join(dir, 'main.excl');
+    fs.writeFileSync(modPath, 'return(input())\n', 'utf8');
+    fs.writeFileSync(mainPath, 'x=require("mod.excl")\nprint($x input() hasInput())\n', 'utf8');
+    const result = compileExcl(fs.readFileSync(mainPath, 'utf8'), { sourcePath: mainPath, input: 'one\ntwo\n' });
+    assert.deepEqual(result.diagnostics, []);
+    assert.deepEqual(result.prints, ['one two false']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

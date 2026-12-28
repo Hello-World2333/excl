@@ -10,11 +10,14 @@ function usage(): string {
 用法:
   excl compile <input.excl> [-o output.xcl] [--max-depth N] [--max-loops N] [--no-print-log] [--no-warnings]
   excl check <input.excl> [--max-depth N] [--max-loops N] [--no-warnings]
+  excl compile/check <input.excl> [--input <text> | --input-file <path>]
   excl version
   excl help
 
 说明:
   - 输入为 - 时从标准输入读取。
+  - --input <text> 提供 input() 的文本；--input-file <path> 从文件读取；值为 - 时从标准输入读取。
+  - 未提供 --input/--input-file 时视为空输入流，input() 返回 null，hasInput() 返回 false。
   - 编译期的 print(...) 默认输出到 stderr（以 "[print] " 开头），不污染 stdout 的 XCL。
   - 只要存在 error 级诊断，整个编译失败：不写出 XCL，也不会创建或覆盖 -o 指定文件。
   - warning 输出到 stderr 但不阻断编译，仍写出 XCL 并以 0 退出。
@@ -26,6 +29,8 @@ interface ParsedArgs {
   command: string;
   input?: string;
   output?: string;
+  programInput?: string;
+  programInputFile?: string;
   maxDepth?: number;
   maxLoops?: number;
   printLog: boolean;
@@ -39,6 +44,14 @@ function parseArgs(argv: string[]): ParsedArgs {
     const a = argv[i];
     if (a === '-o' || a === '--output') {
       out.output = argv[++i];
+    } else if (a === '--input') {
+      const value = argv[++i];
+      if (value === undefined) throw new Error('--input 需要一个参数');
+      out.programInput = value;
+    } else if (a === '--input-file') {
+      const value = argv[++i];
+      if (value === undefined) throw new Error('--input-file 需要一个参数');
+      out.programInputFile = value;
     } else if (a === '--max-depth') {
       out.maxDepth = Number(argv[++i]);
     } else if (a === '--max-loops') {
@@ -60,6 +73,9 @@ function parseArgs(argv: string[]): ParsedArgs {
     } else {
       rest.push(a);
     }
+  }
+  if (out.programInput !== undefined && out.programInputFile !== undefined) {
+    throw new Error('--input 与 --input-file 不能同时使用');
   }
   if (rest.length > 0 && out.input === undefined) out.input = rest[0];
   return out;
@@ -100,6 +116,11 @@ function main(): number {
     return 2;
   }
 
+  if (args.input === '-' && (args.programInput === '-' || args.programInputFile === '-')) {
+    console.error('excl: 源码与 input() 输入不能同时从 - 读取');
+    return 2;
+  }
+
   let input: { name: string; source: string };
   try {
     input = readInput(args.input);
@@ -108,11 +129,28 @@ function main(): number {
     return 2;
   }
 
+  let programInput = '';
+  try {
+    if (args.programInput !== undefined) {
+      programInput = args.programInput === '-' ? fs.readFileSync(0, 'utf8') : args.programInput;
+    } else if (args.programInputFile !== undefined) {
+      programInput =
+        args.programInputFile === '-'
+          ? fs.readFileSync(0, 'utf8')
+          : fs.readFileSync(args.programInputFile, 'utf8');
+    }
+  } catch (e) {
+    const from = args.programInput === '-' ? '-' : args.programInputFile;
+    console.error(`excl: 无法读取输入 ${from}: ${(e as Error).message}`);
+    return 2;
+  }
+
   const result = compileExcl(input.source, {
     maxCallDepth: Number.isFinite(args.maxDepth) ? args.maxDepth : undefined,
     maxLoopIterations: Number.isFinite(args.maxLoops) ? args.maxLoops : undefined,
     sourcePath: input.name === '<stdin>' ? undefined : path.resolve(input.name),
     disableWarnings: !args.warnings,
+    input: programInput,
   });
 
   if (args.printLog) {

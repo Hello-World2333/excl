@@ -23,11 +23,16 @@ node src/cli.ts check examples/main.excl
 # 禁用 warning 诊断（error 仍照常报告）
 node src/cli.ts compile examples/valid.excl --no-warnings
 
+# 向 input() 提供输入：直接传文本、读取输入文件，或用 - 从管道读取
+node src/cli.ts compile examples/valid.excl --input "第一行"
+node src/cli.ts compile examples/valid.excl --input-file data.txt
+printf '第一行\n' | node src/cli.ts compile examples/valid.excl --input -
+
 # 测试
 node --test tests/*.test.ts
 ```
 
-编译期 `print(...)` 输出到 stderr（前缀 `[print] `），编译产物 XCL 写到 `-o` 指定文件或 stdout。
+编译期 `print(...)` 输出到 stderr（前缀 `[print] `），`input()` 从 `--input` / `--input-file` 提供的文本按行读取（未提供视为空输入），编译产物 XCL 写到 `-o` 指定文件或 stdout。
 
 `examples/main.excl` 的编译结果：
 
@@ -229,6 +234,8 @@ g=fn(number ... { return($@) })
 | `isAssignable<To From>()` | 判断 `From` 是否能赋值给 `To`，返回 bool；接收 2 个类型参数、0 个值参数 |
 | `require(path)` | 加载并编译执行另一个 EXCL 文件（独立宏表与作用域），返回其顶层 `return` 值；无顶层 `return` 返回 `null`；文件不存在/编译失败/循环依赖报诊断 |
 | `print(...)` | 编译期打印（stderr 前缀 `[print] `），返回 null |
+| `input()` | 读取下一条输入行，返回 `string`；EOF 或未提供输入时返回 `null`（类型 `string\|null`，可用 `eq($x -)` 判断并自动收窄） |
+| `hasInput()` | 查看是否还有未消费的输入，返回 bool；不消费输入 |
 | `error(msg)` | 抛出可被 `try` 捕获的编译期错误 |
 | `return(...)` | 函数返回（可展开 `unpack` 多值） |
 | `if(cond thenFn [elseFn])` | 按真值惰性调用 thunk：`if(lt($n 1) fn({...}) fn({...}))` |
@@ -258,6 +265,7 @@ g=fn(number ... { return($@) })
 - 编译期 `print` 与诊断分离：`print` 到 stderr；只有没有 error 时才会产生 XCL 产物。
 - 退出码：存在 `error` 为 1；仅 warning 或成功为 0。
 - 关闭 warning：CLI 使用 `--no-warnings`，API 使用 `compileExcl(source, { disableWarnings: true })`。关闭后 warning 不再出现在诊断和 stderr 中，`error` 及原子失败规则不受影响；`require` 子模块继承该开关。
+- 输入流：API 使用 `compileExcl(source, { input: "第一行\n第二行" })`；CLI 使用 `--input <text>` 或 `--input-file <path>`（值为 `-` 时从 stdin 读取），两者互斥。未提供输入等同于空输入流；输入按行消费，末尾换行不会产生额外的空行，`require` 子模块共享同一输入游标。
 
 ---
 

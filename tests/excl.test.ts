@@ -48,17 +48,18 @@ test('failed compile is atomic: CLI writes no stdout and creates no output file'
   }
 });
 
-test('macros expand in template position only', () => {
+test('macros expand in template and expression positions; null is a keyword literal', () => {
   const source = `#define - line()
 #define . |
 me - you
 me . you
 x=-
-print(typeof($x))
+y=null
+print(typeof($x) typeof($y))
 `;
   const result = compileExcl(source);
   assert.deepEqual(result.diagnostics, []);
-  assert.deepEqual(result.prints, ['null']);
+  assert.deepEqual(result.prints, ['word null']);
   assert.equal(result.xcl, 'me line()\nyou\nme | you\n');
 });
 
@@ -134,7 +135,7 @@ $arr
 });
 
 test('any diagnostic discards all earlier valid output', () => {
-  const result = compileExcl(`me welcome you -\n$unknown`);
+  const result = compileExcl(`me welcome you null\n$unknown`);
   assert.equal(result.xcl, '');
   assert.deepEqual(result.output, []);
   assert.equal(result.diagnostics.length, 2);
@@ -763,7 +764,7 @@ xs:Array<number|string>=[1 "a"]
 print($xs[0] $xs[1] typeof($xs[0]) typeof($xs[1]))
 ys:(number|string)[]=[2 "b"]
 print($ys[0] $ys[1])
-maybe:number|string|null=-
+maybe:number|string|null=null
 print(typeof($maybe))
 spaced:number | string="s"
 print($spaced)
@@ -847,7 +848,7 @@ print(eq(toWord(1) 1) eq(typeof(toWord(1)) "word"))
 });
 
 test('untyped inferred bindings keep their inferred type; := rebinds/shadowes with a new type', () => {
-  const bad = compileExcl(`f=fn(word ... {\n    v=-\n    v=$?\n})\nf(me you)\n`);
+  const bad = compileExcl(`f=fn(word ... {\n    v=null\n    v=$?\n})\nf(me you)\n`);
   assert.equal(bad.diagnostics.length, 1);
   assert.equal(bad.diagnostics[0].line, 3);
   assert.equal(bad.diagnostics[0].col, 7);
@@ -855,15 +856,15 @@ test('untyped inferred bindings keep their inferred type; := rebinds/shadowes wi
   assert.match(bad.diagnostics[0].message, /不能将类型 word\[\] 赋值给 null/);
   assert.match(bad.diagnostics[0].message, /遮蔽赋值 v:=\.\.\./);
 
-  const good = compileExcl(`f=fn(word ... {\n    v=-\n    v:=$?\n    print($v)\n})\nf(me you)\n`);
+  const good = compileExcl(`f=fn(word ... {\n    v=null\n    v:=$?\n    print($v)\n})\nf(me you)\n`);
   assert.deepEqual(good.diagnostics, []);
   assert.deepEqual(good.prints, ['[me you]']);
 
-  const shadow = compileExcl(`v=-\nv:=[me you]\nv:="text"\nprint(typeof($v))\n`);
+  const shadow = compileExcl(`v=null\nv:=[me you]\nv:="text"\nprint(typeof($v))\n`);
   assert.deepEqual(shadow.diagnostics, []);
   assert.deepEqual(shadow.prints, ['string']);
 
-  const stillChecked = compileExcl(`v=-\nv=[me you]\n`);
+  const stillChecked = compileExcl(`v=null\nv=[me you]\n`);
   assert.equal(stillChecked.diagnostics.length, 1);
   assert.match(stillChecked.diagnostics[0].message, /不能将类型 word\[\] 赋值给 null/);
   assert.match(stillChecked.diagnostics[0].message, /遮蔽赋值 v:=\.\.\./);
@@ -924,10 +925,10 @@ truthy(true)
 truthy(2)
 truthy("z")
 maybe=fn(x:word|null {
-  if(eq($x -) fn({ print("nil") }) fn({ w:word=$x print($w) }))
+  if(eq($x null) fn({ print("nil") }) fn({ w:word=$x print($w) }))
 })
 maybe(me)
-maybe(-)
+maybe(null)
 andF=fn(x:number|word flag:bool {
   if(and(eq(typeof($x) "word") $flag) fn({ w:word=$x print($w) }))
 })
@@ -1594,11 +1595,12 @@ $nested()
 o:object={ a=. }
 print($o.a)
 x=-
-print(typeof($x))
+y=null
+print(typeof($x) typeof($y))
 `;
   const result = compileExcl(source);
   assert.deepEqual(result.diagnostics, []);
-  assert.deepEqual(result.prints, ['3 |', '3 word', '|', 'null']);
+  assert.deepEqual(result.prints, ['3 |', '3 word', '|', 'word null']);
   assert.equal(result.xcl, 'me | air\nme line()\nair\nme | air\n');
 });
 
@@ -1668,13 +1670,13 @@ print(typeof($a) $a)
 b=input()
 print(typeof($b) $b hasInput())
 c=input()
-print(typeof($c) eq($c -))`, { input: 'foo\nbar\n' });
+print(typeof($c) eq($c null))`, { input: 'foo\nbar\n' });
   assert.deepEqual(withInput.diagnostics, []);
   assert.deepEqual(withInput.prints, ['true', 'string foo', 'string bar false', 'null true']);
 
   const empty = compileExcl(`x=input()
 print(hasInput() typeof($x))
-if(eq($x -) fn({ print(empty) }) fn({ print($x) }))`);
+if(eq($x null) fn({ print(empty) }) fn({ print($x) }))`);
   assert.deepEqual(empty.diagnostics, []);
   assert.deepEqual(empty.prints, ['false null', 'empty']);
 
@@ -1697,4 +1699,43 @@ test('input stream is shared across required modules', () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('diagnostics distinguish static errors from runtime error()/input branches', () => {
+  const source = `name:=input()
+if(eq($name null) fn({
+    error("请输入名称")
+}))
+print("Hello" $name)`;
+  const missing = compileExcl(source);
+  assert.equal(missing.diagnostics.length, 1);
+  assert.equal(missing.diagnostics[0].phase, 'runtime');
+  assert.equal(missing.diagnostics[0].line, 3);
+  assert.equal(missing.diagnostics[0].message, '请输入名称');
+  assert.equal(missing.xcl, '');
+
+  const provided = compileExcl(source, { input: '小明' });
+  assert.deepEqual(provided.diagnostics, []);
+  assert.deepEqual(provided.prints, ['Hello 小明']);
+
+  const staticErr = compileExcl(`print($missing)\n`);
+  assert.equal(staticErr.diagnostics.length, 1);
+  assert.equal(staticErr.diagnostics[0].phase, 'static');
+
+  const ignored = compileExcl(source, { reportRuntimeErrors: false });
+  assert.deepEqual(ignored.diagnostics, []);
+  assert.deepEqual(ignored.prints, ['Hello null']);
+});
+
+test('minus is no longer a null literal and null is reserved', () => {
+  const bareDash = compileExcl(`v=-\n`);
+  assert.ok(bareDash.diagnostics.some((d) => d.severity === 'error' && d.phase === 'static'));
+  assert.equal(bareDash.xcl, '');
+
+  const macroDash = compileExcl(`#define - line()\nx=-\nprint(typeof($x))\n`);
+  assert.deepEqual(macroDash.diagnostics, []);
+  assert.deepEqual(macroDash.prints, ['word']);
+
+  const reserved = compileExcl(`null=1\n`);
+  assert.ok(reserved.diagnostics.some((d) => /null 是空值关键字/.test(d.message)));
 });

@@ -7,7 +7,7 @@
 - [语法教程](docs/tutorial.md)：从空白敏感的词法规则到类型系统、函数、控制流、宏与模块的完整入门。
 - [标准库文档](docs/stdlib.md)：全部内建函数、XCL 结构函数、修饰符与编译期 I/O。
 - [文档索引与命令行](docs/README.md)：CLI 选项、诊断阶段与快速示例。
-- [EXCL / XCL 格式化器](docs/formatting.md)：`fmt` 命令、`.exclfmt.json` 仓库配置与格式化规则。
+- [EXCL / XCL 格式化器](docs/formatting.md)：`format` 命令、`.exclfmt.json` 仓库配置与格式化规则。
 
 ## 快速开始
 
@@ -28,8 +28,8 @@ node src/cli.ts compile examples/valid.excl -o examples/valid.xcl
 node src/cli.ts check examples/main.excl
 
 # 格式化 EXCL / XCL（stdout；加 --write 原地覆盖，或 -o 写文件；配置来自 .exclfmt.json）
-node src/cli.ts fmt examples/valid.excl
-node src/cli.ts fmt examples/valid.xcl
+node src/cli.ts format examples/valid.excl
+node src/cli.ts format examples/valid.xcl
 
 # 禁用 warning 诊断（error 仍照常报告）
 node src/cli.ts compile examples/valid.excl --no-warnings

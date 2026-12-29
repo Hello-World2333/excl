@@ -4,7 +4,7 @@ import { compileExcl } from './compiler.ts';
 import { formatCode, type FormatLanguage } from './format.ts';
 import { resolveFormatOptions } from './formatConfig.ts';
 
-const VERSION = '0.1.34';
+const VERSION = '0.1.35';
 
 function usage(): string {
   return `EXCL 编译器 ${VERSION}
@@ -12,7 +12,7 @@ function usage(): string {
 用法:
   excl compile <input.excl> [-o output.xcl] [--max-depth N] [--max-loops N] [--no-print-log] [--no-warnings]
   excl check <input.excl> [--max-depth N] [--max-loops N] [--no-warnings]
-  excl fmt <input.excl|input.xcl> [-o output | --write] [--config FILE]
+  excl format <input.excl|input.xcl> [-o output | --write] [--config FILE]
   excl compile/check <input.excl> [--input <text> | --input-file <path>]
   excl version
   excl help
@@ -25,10 +25,12 @@ function usage(): string {
   - 只要存在 error 级诊断，整个编译失败：不写出 XCL，也不会创建或覆盖 -o 指定文件。
   - warning 输出到 stderr 但不阻断编译，仍写出 XCL 并以 0 退出。
   - --no-warnings 禁用所有 warning 诊断；error 仍照常报告。
-  - fmt 按扩展名推断语言（.xcl 为 XCL，.excl 为 EXCL）；从输入文件所在目录（stdin 用当前目录）
+  - format 按扩展名推断语言（.xcl 为 XCL，.excl 为 EXCL）；从输入文件所在目录（stdin 用当前目录）
     向上查找最近的 .exclfmt.json，也可用 --config FILE 指定配置。
-  - .exclfmt.json 仅支持两个可选键：indentSize（默认 4，1..16）、printWidth（默认 100，0 不折行）。
-  - fmt 默认把结果写到 stdout；-o 写文件；--write（-w）直接覆盖输入文件（不能用于 stdin）。
+  - .exclfmt.json 支持 indentSize（默认 4，1..16）、useTabs（默认 false）、printWidth（默认 100，0 不折行）、
+    spaceInsideBraces（默认 true）、finalNewline（默认 true）、trimTrailingWhitespace（默认 true）、
+    maxBlankLines（默认 1，0 删除空行）。命令行不提供这些风格开关。
+  - format 默认把结果写到 stdout；-o 写文件；--write（-w）直接覆盖输入文件（不能用于 stdin）。
 `;
 }
 
@@ -115,11 +117,11 @@ function formatLanguage(inputName: string): FormatLanguage {
 
 function runFmt(args: ParsedArgs): number {
   if (!args.input) {
-    console.error('excl: fmt 需要输入文件（或 - 读取 stdin）');
+    console.error('excl: format 需要输入文件（或 - 读取 stdin）');
     return 2;
   }
   if (args.programInput !== undefined || args.programInputFile !== undefined) {
-    console.error('excl: fmt 不支持 --input/--input-file');
+    console.error('excl: format 不支持 --input/--input-file');
     return 2;
   }
   if (args.write && args.input === '-') {
@@ -177,7 +179,7 @@ function main(): number {
     console.log(`excl ${VERSION}`);
     return 0;
   }
-  if (args.command === 'fmt') {
+  if (args.command === 'format') {
     return runFmt(args);
   }
   if (args.command !== 'compile' && args.command !== 'check') {

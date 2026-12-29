@@ -1242,6 +1242,27 @@ print(pack(sum3(unpack([a b c]))))
   ]);
 });
 
+test('unpack and multi-return calls spread as array literal elements', () => {
+  const source = `v:word[]=[me air you]
+print(pack([unpack($v)]))
+print(pack([start unpack($v) end]))
+typed:word[]=[a unpack([b c]) d]
+print(pack($typed))
+multi=fn(... { return(1 2 3) })
+print(pack([0 multi() 4]))
+print(pack([unpack([])]))
+`;
+  const result = compileExcl(source);
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.prints, [
+    '[me air you]',
+    '[start me air you end]',
+    '[a b c d]',
+    '[0 1 2 3 4]',
+    '[]',
+  ]);
+});
+
 test('unpack(array) spreads into user function parameters ($@/$?) and enables ov recursion', () => {
   const source = `ov=fn(... {
     v:word[]:=$@

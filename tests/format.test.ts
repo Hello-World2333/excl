@@ -128,6 +128,46 @@ test('EXCL format: top-level word output and directives are not rewritten into e
   assert.equal(formatExcl(source, { printWidth: 30 }).text, source);
 });
 
+
+test('EXCL format: protects mixed-token macro keys and included macro definitions', () => {
+  const mixed = `#define a|b "ok"
+#define a{b "brace"
+print(a|b a{b)
+`;
+  const formatted = formatExcl(mixed).text;
+  assert.match(formatted, /print\(a\|b a\{b\)/);
+  const mixedResult = compileExcl(formatted);
+  assert.deepEqual(mixedResult.diagnostics, []);
+  assert.deepEqual(mixedResult.prints, ['ok brace']);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'excl-macro-fmt-'));
+  try {
+    const macrosPath = path.join(dir, 'macros.excl');
+    const mainPath = path.join(dir, 'main.excl');
+    fs.writeFileSync(macrosPath, '#define a|b "included"\n', 'utf8');
+    const main = '#include "macros.excl"\nprint(a|b)\n';
+    fs.writeFileSync(mainPath, main, 'utf8');
+
+    const included = formatExcl(main, {}, { filePath: mainPath }).text;
+    assert.match(included, /print\(a\|b\)/);
+    const before = compileExcl(main, { sourcePath: mainPath });
+    const after = compileExcl(included, { sourcePath: mainPath });
+    assert.deepEqual(before.diagnostics, []);
+    assert.deepEqual(after.diagnostics, []);
+    assert.deepEqual(after.prints, before.prints);
+    assert.deepEqual(after.prints, ['included']);
+
+    const overlay = formatExcl(main, {}, {
+      filePath: mainPath,
+      readFile: (filePath) =>
+        path.resolve(filePath) === path.resolve(macrosPath) ? '#define a|b "overlay"\n' : undefined,
+    }).text;
+    assert.match(overlay, /print\(a\|b\)/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('XCL format: ignores source whitespace, honors line() and supports width/indent options', () => {
   const source = '  me   welcome you   line()  me love   this number | 6 1e1 6 1e1\n';
   assert.equal(
@@ -297,6 +337,15 @@ test('CLI format: config discovery, --config, --write, stdin and language infere
       encoding: 'utf8',
     });
     assert.equal(badWrite.status, 2);
+
+    const sharedDir = path.join(dir, 'shared');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    fs.writeFileSync(path.join(sharedDir, 'macros.excl'), '#define a|b "cli"\n', 'utf8');
+    const mainPath = path.join(sharedDir, 'main.excl');
+    fs.writeFileSync(mainPath, '#include "macros.excl"\nprint(a|b)\n', 'utf8');
+    const includeRun = spawnSync(process.execPath, [cli, 'format', mainPath], { encoding: 'utf8' });
+    assert.equal(includeRun.status, 0, includeRun.stderr);
+    assert.match(includeRun.stdout, /print\(a\|b\)/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

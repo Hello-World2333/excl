@@ -4,7 +4,7 @@ import { compileExcl } from './compiler.ts';
 import { formatCode, type FormatLanguage } from './format.ts';
 import { resolveFormatOptions } from './formatConfig.ts';
 
-const VERSION = '0.1.35';
+const VERSION = '0.1.36';
 
 function usage(): string {
   return `EXCL 编译器 ${VERSION}
@@ -150,7 +150,9 @@ function runFmt(args: ParsedArgs): number {
     return 2;
   }
 
-  const result = formatCode(input.source, formatLanguage(input.name), options);
+  const result = formatCode(input.source, formatLanguage(input.name), options, {
+    filePath: input.name === '<stdin>' ? undefined : path.resolve(input.name),
+  });
   if (args.write) {
     writeOutput(input.name, result.text);
   } else if (args.output) {

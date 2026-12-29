@@ -46,7 +46,7 @@ excl help
 | `--input-file <path>` | 从文件读取 `input()` 输入 |
 | `--input -` | 从 stdin 读取 `input()` 输入 |
 
-`format` 子命令格式化 EXCL / XCL：默认写 stdout，`-o <file>` 写文件，`--write` / `-w` 原地覆盖；按扩展名推断语言（stdin 归 EXCL，XCL stdin 用 `xcl format -`）。配置来自从输入文件目录向上查找到的最近 `.exclfmt.json`（支持可选键 `indentSize`、`useTabs`、`printWidth`、`spaceInsideBraces`、`finalNewline`、`trimTrailingWhitespace`、`maxBlankLines`），或用 `--config <file>` 指定配置文件；命令行不提供这些风格开关。详见 [格式化器](formatting.md)。
+`format` 子命令格式化 EXCL / XCL：默认写 stdout，`-o <file>` 写文件，`--write` / `-w` 原地覆盖；按扩展名推断语言（stdin 归 EXCL，XCL stdin 用 `xcl format -`）。配置来自从输入文件目录向上查找到的最近 `.exclfmt.json`（支持 `indentSize`、`useTabs`、`printWidth`、`spaceInsideBraces`、`finalNewline`、`trimTrailingWhitespace`、`maxBlankLines`、`linePipeIndent`、`breakAfterNewline`、`continuationIndentSize`、`lineEnding`、`wrapMode`、`spaceInsideBrackets`、`closingBracketOnOwnLine`、`objectWrap`、`blankLinesAfterDirectives`、`blankLinesBetweenDeclarations`、`alignTrailingComments`、`spaceBeforeLineComment`），或用 `--config <file>` 指定配置文件；命令行不提供这些风格开关。详见 [格式化器](formatting.md)。
 
 - 输入文件写 `-` 时从 stdin 读取 EXCL 源码。
 - `--input` 与 `--input-file` 互斥；未提供输入时按空输入流处理。

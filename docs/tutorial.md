@@ -556,7 +556,7 @@ xcl format main.xcl
 }
 ```
 
-- `.exclfmt.json` 支持 `indentSize`（默认 `4`）、`useTabs`（默认 `false`）、`printWidth`（默认 `100`，`0` 不折行）、`spaceInsideBraces`（默认 `true`）、`finalNewline`（默认 `true`）、`trimTrailingWhitespace`（默认 `true`）、`maxBlankLines`（默认 `1`，`0` 删除空行）；从文件目录向上查找最近的配置，命令行不提供风格开关。
-- EXCL 格式化基于空白敏感记号流：只整理确定无关的空白（绑定/调用/索引/类型泛型保持紧贴），保留宏键相邻关系与 `$x []` 独立数组实参语义；单行花括号默认写作 `{ a=1 }`（可通过 `spaceInsideBraces` 关闭）；只在括号/花括号内部按行宽安全折行。
-- XCL 格式化只把 `line()` 当作语义换行，合并多余空白，并在超宽时展开结构调用。
+- `.exclfmt.json` 支持 `indentSize`（默认 `4`）、`useTabs`（默认 `false`）、`printWidth`（默认 `100`，`0` 不折行）、`spaceInsideBraces`（默认 `true`）、`finalNewline`（默认 `true`）、`trimTrailingWhitespace`（默认 `true`）、`maxBlankLines`（默认 `1`，`0` 删除空行）、`linePipeIndent`（默认 `true`）、`breakAfterNewline`（默认 `true`）、`continuationIndentSize`（默认跟随 `indentSize`）、`lineEnding`（默认 `"lf"`，可选 `"crlf"` / `"preserve"`）、`wrapMode`（默认 `"fill"`，可选 `"onePerLine"`）、`spaceInsideBrackets`（默认 `false`）、`closingBracketOnOwnLine`（默认 `true`）、`objectWrap`（默认 `"preserve"`，可选 `"always"` / `"never"`）、`blankLinesAfterDirectives`（默认 `0`）、`blankLinesBetweenDeclarations`（默认 `0`）、`alignTrailingComments`（默认 `false`）、`spaceBeforeLineComment`（默认 `1`）；从文件目录向上查找最近的配置，命令行不提供风格开关。
+- EXCL 格式化基于空白敏感记号流：只整理确定无关的空白（绑定/调用/索引/类型泛型保持紧贴），保留宏键相邻关系与 `$x []` 独立数组实参语义；单行花括号默认写作 `{ a=1 }`（可通过 `spaceInsideBraces` 关闭）；只在括号/花括号内部按行宽安全折行。`line()`、名为 `newline` 的 word 及展开为它们的宏都是语义换行，后接 `|` 时默认格式化为下一行缩进的 `| ...`。
+- XCL 格式化把 `line()` 与名为 `newline` 的 word 当作语义换行，合并多余空白，支持 `linePipeIndent` 语义缩进，并在超宽时按 `wrapMode` 展开结构调用。
 - 保存时格式化使用 VS Code 原生 `editor.formatOnSave`；插件不提供自己的格式设置。完整说明见 [格式化器文档](formatting.md)。

@@ -4,7 +4,7 @@ import { compileExcl } from './compiler.ts';
 import { formatCode, type FormatLanguage } from './format.ts';
 import { resolveFormatOptions } from './formatConfig.ts';
 
-const VERSION = '0.1.36';
+const VERSION = '0.1.37';
 
 function usage(): string {
   return `EXCL 编译器 ${VERSION}

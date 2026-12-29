@@ -182,6 +182,17 @@ test('XCL format: ignores source whitespace, honors line() and supports width/in
     wrapped,
     `verylongword here and
   lr(
+    one two three four five six seven
+    eight nine ten eleven twelve
+  ) line()
+end
+`,
+  );
+  assert.equal(formatXcl(wrapped, { printWidth: 40, indentSize: 2 }).text, wrapped);
+  assert.equal(
+    formatXcl(longCall, { printWidth: 40, indentSize: 2, wrapMode: 'onePerLine' }).text,
+    `verylongword here and
+  lr(
     one
     two
     three
@@ -198,12 +209,144 @@ test('XCL format: ignores source whitespace, honors line() and supports width/in
 end
 `,
   );
-  assert.equal(formatXcl(wrapped, { printWidth: 40, indentSize: 2 }).text, wrapped);
   assert.equal(
     formatXcl(longCall, { printWidth: 0 }).text,
     'verylongword here and lr(one two three four five six seven eight nine ten eleven twelve) line()\nend\n',
   );
   assert.ok(formatXcl(longCall, { printWidth: 40, indentSize: 2 }).text.includes('\n  lr('));
+});
+
+test('EXCL format: linePipeIndent handles line(), newline word and macro expansion', () => {
+  assert.equal(formatExcl('word line() | word\n').text, 'word line()\n    | word\n');
+  assert.equal(formatExcl('word newline | word\n').text, 'word newline\n    | word\n');
+  assert.equal(formatExcl('word line()\n    | word\n').text, 'word line()\n    | word\n');
+  assert.equal(
+    formatExcl('#define - line()\n#define . |\nword - . word\n').text,
+    '#define - line()\n#define . |\nword -\n    . word\n',
+  );
+  assert.equal(
+    formatExcl('#define - line()\n#define . |\nword - .\n    word\n').text,
+    '#define - line()\n#define . |\nword -\n    . word\n',
+  );
+  const semanticSource = '#define - line()\n#define . |\nword - .\n    hello\n';
+  const semanticFormatted = formatExcl(semanticSource).text;
+  const before = compileExcl(semanticSource);
+  const after = compileExcl(semanticFormatted);
+  assert.deepEqual(after.diagnostics, []);
+  assert.equal(after.xcl.replace(/\s+/g, ' '), before.xcl.replace(/\s+/g, ' '));
+  assert.equal(
+    formatExcl('word line() | word\n', { linePipeIndent: false }).text,
+    'word line()\n| word\n',
+  );
+  assert.equal(
+    formatExcl('word line() | word\n', { linePipeIndent: false, breakAfterNewline: false }).text,
+    'word line() | word\n',
+  );
+  assert.equal(
+    formatExcl('word line() | word\n', { continuationIndentSize: 2 }).text,
+    'word line()\n  | word\n',
+  );
+  assert.equal(
+    formatExcl('word line() word\n').text,
+    'word line()\nword\n',
+  );
+  assert.equal(
+    formatExcl('word line() word\n', { breakAfterNewline: false }).text,
+    'word line() word\n',
+  );
+  const roundtrip = formatExcl('#define - line()\n#define . |\nword - . word\n').text;
+  assert.equal(formatExcl(roundtrip).text, roundtrip);
+});
+
+test('EXCL format: layout options for brackets, objects, declarations and comments', () => {
+  assert.equal(formatExcl('x=[1 2]\n').text, 'x=[1 2]\n');
+  assert.equal(
+    formatExcl('x=[1 2]\n', { spaceInsideBrackets: true }).text,
+    'x=[ 1 2 ]\n',
+  );
+  assert.equal(
+    formatExcl('o={a=1 b=2}\n', { objectWrap: 'always' }).text,
+    'o={\n    a=1\n    b=2\n}\n',
+  );
+  assert.equal(
+    formatExcl('o={\n a=1\n b=2\n}\n', { objectWrap: 'never' }).text,
+    'o={ a=1 b=2 }\n',
+  );
+  const fnWithObject = 'f=fn(a:number {\n  x={a=1 b=2}\n  print($a)\n})\n';
+  assert.equal(
+    formatExcl(fnWithObject, { objectWrap: 'never' }).text,
+    'f=fn(a:number {\n    x={ a=1 b=2 }\n    print($a)\n})\n',
+  );
+  assert.equal(
+    formatExcl('f=fn(a:number {\n  print($a)\n})\n', { closingBracketOnOwnLine: false }).text,
+    'f=fn(a:number {\n    print($a) })\n',
+  );
+  assert.equal(
+    formatExcl('arr=[1 2 3 4 5 6]\n', { wrapMode: 'onePerLine', printWidth: 10 }).text,
+    'arr=[\n    1\n    2\n    3\n    4\n    5\n    6\n]\n',
+  );
+  assert.equal(
+    formatExcl('#include "a"\n#define - line()\nx=1\n', { blankLinesAfterDirectives: 2 }).text,
+    '#include "a"\n#define - line()\n\n\nx=1\n',
+  );
+  assert.equal(
+    formatExcl('a=1\nb=2\nprint($a)\n', { blankLinesBetweenDeclarations: 1 }).text,
+    'a=1\n\nb=2\nprint($a)\n',
+  );
+  assert.equal(
+    formatExcl('x=1 // a\nyyyy=2 // b\n', { alignTrailingComments: true, spaceBeforeLineComment: 2 }).text,
+    'x=1     // a\nyyyy=2  // b\n',
+  );
+  assert.equal(formatExcl('x=1 // a\n', { spaceBeforeLineComment: 3 }).text, 'x=1   // a\n');
+  assert.equal(formatExcl('x=1\r\ny=2\r\n', { lineEnding: 'crlf' }).text, 'x=1\r\ny=2\r\n');
+  assert.equal(formatExcl('x=1\r\ny=2\r\n', { lineEnding: 'preserve' }).text, 'x=1\r\ny=2\r\n');
+  assert.equal(formatExcl('x=1\r\ny=2\r\n', { lineEnding: 'lf' }).text, 'x=1\ny=2\n');
+});
+
+test('EXCL format: new indentation options remain compilable and idempotent', () => {
+  const source = `f=fn(a:number {
+    x={a=1 b=2}
+    print($a $x.a)
+})
+f(1)
+`;
+  const variants = [
+    { objectWrap: 'always' as const, spaceInsideBrackets: true, blankLinesBetweenDeclarations: 1 },
+    { objectWrap: 'never' as const, closingBracketOnOwnLine: false, alignTrailingComments: true },
+    { wrapMode: 'onePerLine' as const, printWidth: 20, continuationIndentSize: 2 },
+  ];
+  for (const options of variants) {
+    const formatted = formatExcl(source, options).text;
+    assert.equal(formatExcl(formatted, options).text, formatted);
+    const result = compileExcl(formatted);
+    assert.deepEqual(result.diagnostics, []);
+    assert.deepEqual(result.prints, ['1 1']);
+  }
+});
+
+test('XCL format: semantic newline and pipe indentation options', () => {
+  assert.equal(formatXcl('word line() | word\n').text, 'word line()\n    | word\n');
+  assert.equal(formatXcl('word newline | word\n').text, 'word newline\n    | word\n');
+  assert.equal(
+    formatXcl('word line() | word\n', { linePipeIndent: false }).text,
+    'word line()\n| word\n',
+  );
+  assert.equal(
+    formatXcl('word line() | word\n', { linePipeIndent: true, continuationIndentSize: 2 }).text,
+    'word line()\n  | word\n',
+  );
+  assert.equal(
+    formatXcl('word line() word\n', { breakAfterNewline: false }).text,
+    'word line() word\n',
+  );
+  assert.equal(
+    formatXcl('lr(one two three four five six)\n', { printWidth: 20, closingBracketOnOwnLine: false }).text,
+    'lr(\n    one two three\n    four five six)\n',
+  );
+  assert.equal(
+    formatXcl('word line()\n    | word\n', { linePipeIndent: true }).text,
+    'word line()\n    | word\n',
+  );
 });
 
 test('formatCode selects EXCL or XCL and handles empty input', () => {
@@ -216,7 +359,7 @@ test('formatCode selects EXCL or XCL and handles empty input', () => {
 test('format config: validates .exclfmt.json and finds the nearest repo-level config', () => {
   assert.deepEqual(
     parseFormatConfig(
-      '{"indentSize":2,"useTabs":true,"printWidth":80,"spaceInsideBraces":false,"finalNewline":false,"trimTrailingWhitespace":false,"maxBlankLines":2}',
+      '{"indentSize":2,"useTabs":true,"printWidth":80,"spaceInsideBraces":false,"finalNewline":false,"trimTrailingWhitespace":false,"maxBlankLines":2,"linePipeIndent":false,"breakAfterNewline":false,"continuationIndentSize":3,"lineEnding":"crlf","wrapMode":"onePerLine","spaceInsideBrackets":true,"closingBracketOnOwnLine":false,"objectWrap":"always","blankLinesAfterDirectives":2,"blankLinesBetweenDeclarations":1,"alignTrailingComments":true,"spaceBeforeLineComment":4}',
       'x',
     ),
     {
@@ -227,8 +370,26 @@ test('format config: validates .exclfmt.json and finds the nearest repo-level co
       finalNewline: false,
       trimTrailingWhitespace: false,
       maxBlankLines: 2,
+      linePipeIndent: false,
+      breakAfterNewline: false,
+      continuationIndentSize: 3,
+      lineEnding: 'crlf',
+      wrapMode: 'onePerLine',
+      spaceInsideBrackets: true,
+      closingBracketOnOwnLine: false,
+      objectWrap: 'always',
+      blankLinesAfterDirectives: 2,
+      blankLinesBetweenDeclarations: 1,
+      alignTrailingComments: true,
+      spaceBeforeLineComment: 4,
     },
   );
+  assert.throws(() => parseFormatConfig('{"continuationIndentSize":17}', 'x'), /0 到 16/);
+  assert.throws(() => parseFormatConfig('{"lineEnding":"native"}', 'x'), /"lf" \/ "crlf" \/ "preserve"/);
+  assert.throws(() => parseFormatConfig('{"wrapMode":"bad"}', 'x'), /"fill" \/ "onePerLine"/);
+  assert.throws(() => parseFormatConfig('{"objectWrap":"bad"}', 'x'), /"preserve" \/ "always" \/ "never"/);
+  assert.throws(() => parseFormatConfig('{"blankLinesAfterDirectives":4}', 'x'), /0 到 3/);
+  assert.throws(() => parseFormatConfig('{"spaceBeforeLineComment":0}', 'x'), /1 到 4/);
   assert.deepEqual(parseFormatConfig('{}', 'x'), {});
   assert.throws(() => parseFormatConfig('{"useTabs":"yes"}', 'x'), /useTabs 必须是 true 或 false/);
   assert.throws(() => parseFormatConfig('{"maxBlankLines":-1}', 'x'), /0 到 1000/);

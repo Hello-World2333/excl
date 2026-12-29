@@ -542,13 +542,21 @@ excl compile main.excl --input "第一行" --input-file data.txt # 二选一，�
 
 ## 10. 格式化
 
-`excl format`（以及 VS Code 插件中的“格式化文档” / 保存时格式化）可以自动整理 EXCL 与 XCL 源码：
+`excl fmt`、`xcl fmt`（以及 VS Code 插件中的“格式化文档”）使用同一个格式化器和同一份仓库级配置 `.exclfmt.json`：
 
 ```bash
-excl format main.excl --write --indent 2 --print-width 80
-excl format main.xcl
+excl fmt main.excl --write
+xcl fmt main.xcl
 ```
 
-- EXCL 格式化基于空白敏感记号流：只整理确定无关的空白（绑定/调用/索引/类型泛型保持紧贴），保留宏键相邻关系与 `$x []` 独立数组实参语义；默认单行花括号 `{ a=1 }`；只在括号/花括号内部按行宽安全折行。
+```json
+{
+  "indentSize": 2,
+  "printWidth": 80
+}
+```
+
+- `.exclfmt.json` 只有两个可选键：`indentSize`（默认 `4`）、`printWidth`（默认 `100`，`0` 不折行）；从文件目录向上查找最近的配置。
+- EXCL 格式化基于空白敏感记号流：只整理确定无关的空白（绑定/调用/索引/类型泛型保持紧贴），保留宏键相邻关系与 `$x []` 独立数组实参语义；单行花括号固定写作 `{ a=1 }`；只在括号/花括号内部按行宽安全折行。
 - XCL 格式化只把 `line()` 当作语义换行，合并多余空白，并在超宽时展开结构调用。
-- 可用选项：缩进宽度/制表符、行宽、花括号内空格、末尾换行、行尾空白、最大连续空行。完整说明见 [格式化器文档](formatting.md)。
+- 保存时格式化使用 VS Code 原生 `editor.formatOnSave`；插件不提供自己的格式设置。完整说明见 [格式化器文档](formatting.md)。

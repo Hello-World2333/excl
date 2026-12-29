@@ -6,6 +6,11 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { compileExcl } from '../src/compiler.ts';
 import { formatCode, formatExcl, formatXcl } from '../src/format.ts';
+import {
+  FORMAT_CONFIG_FILENAME,
+  parseFormatConfig,
+  resolveFormatOptions,
+} from '../src/formatConfig.ts';
 
 test('EXCL format: tight bindings, indentation and idempotence', () => {
   const source = `f = fn(a : number b:string="x" {
@@ -43,7 +48,7 @@ f=fn(x:word[] {
 })
 arr:word[]=["a" "b"]
 f($arr []) // empty array argument stays separate
-f($arr[]) // empty array result? separate form is significant
+f($arr[])
 f($arr[0])
 # 123abc 123abc
 me love this number . rep(join(6 1e1) 2) -
@@ -87,7 +92,7 @@ me love this number . | -
   assert.equal(formatExcl(formatted).text, formatted);
 });
 
-test('EXCL format: options control indentation, braces, wrapping and blank lines', () => {
+test('EXCL format: fixed style and configurable indent/width', () => {
   const source = `f=fn(a:number {
     x={a=1 b=2}
 
@@ -99,16 +104,11 @@ if(gt(1 0) fn({ f(1) }) fn({ print("no") }))
 `;
   const twoSpaces = formatExcl(source, { indentSize: 2 }).text;
   assert.match(twoSpaces, /\n  x=\{ a=1 b=2 \}/);
-  assert.equal(formatExcl(source, { maxBlankLines: 0 }).text.includes('\n\n'), false);
-  assert.equal(formatExcl(source, { maxBlankLines: 2 }).text.includes('\n\n\n'), true);
-  assert.equal(formatExcl(source, { maxBlankLines: 1 }).text.includes('\n\n\n'), false);
-  const compact = formatExcl('x={a=1 b=2}\n', { spaceInsideBraces: false, finalNewline: false }).text;
-  assert.equal(compact, 'x={a=1 b=2}');
-  const tabs = formatExcl('f=fn({\nprint("x")\n})\n', { useTabs: true }).text;
-  assert.ok(tabs.includes('\n\tprint("x")'));
+  assert.equal(twoSpaces.includes('\n\n\n'), false);
+  assert.equal(formatExcl('x={a=1 b=2}').text, 'x={ a=1 b=2 }\n');
+  assert.equal(formatExcl('x=1   \n').text, 'x=1\n');
   const wrapped = formatExcl(source, { printWidth: 36 }).text;
   assert.ok(wrapped.split('\n').some((line) => line.trim() === '})'));
-  // Wrapping must remain valid EXCL with the same behavior.
   const result = compileExcl(wrapped);
   assert.deepEqual(result.diagnostics, []);
   assert.deepEqual(result.prints, ['aaaaaaaa bbbbbbbb cccccccc dddddddd']);
@@ -126,8 +126,7 @@ test('XCL format: ignores source whitespace, honors line() and supports width/in
     formatXcl(source).text,
     'me welcome you line()\nme love this number | 6 1e1 6 1e1\n',
   );
-  const compact = formatXcl('lr( me   you ) line() me air', { useTabs: true }).text;
-  assert.equal(compact, 'lr(me you) line()\nme air\n');
+  assert.equal(formatXcl('lr( me   you ) line() me air').text, 'lr(me you) line()\nme air\n');
   const longCall =
     'verylongword here and lr(one two three four five six seven eight nine ten eleven twelve) line() end';
   const wrapped = formatXcl(longCall, { printWidth: 40, indentSize: 2 }).text;
@@ -153,10 +152,10 @@ end
   );
   assert.equal(formatXcl(wrapped, { printWidth: 40, indentSize: 2 }).text, wrapped);
   assert.equal(
-    formatXcl(longCall, { printWidth: 0, finalNewline: false }).text,
-    'verylongword here and lr(one two three four five six seven eight nine ten eleven twelve) line()\nend',
+    formatXcl(longCall, { printWidth: 0 }).text,
+    'verylongword here and lr(one two three four five six seven eight nine ten eleven twelve) line()\nend\n',
   );
-  assert.ok(formatXcl(longCall, { printWidth: 40, useTabs: true }).text.includes('\n\tlr('));
+  assert.ok(formatXcl(longCall, { printWidth: 40, indentSize: 2 }).text.includes('\n  lr('));
 });
 
 test('formatCode selects EXCL or XCL and handles empty input', () => {
@@ -166,55 +165,113 @@ test('formatCode selects EXCL or XCL and handles empty input', () => {
   assert.equal(formatXcl('  \n\n').text, '');
 });
 
-test('CLI format: stdout, -o, --write, stdin and options', () => {
+test('format config: validates .exclfmt.json and finds the nearest repo-level config', () => {
+  assert.deepEqual(parseFormatConfig('{"indentSize":2,"printWidth":80}', 'x'), {
+    indentSize: 2,
+    printWidth: 80,
+  });
+  assert.deepEqual(parseFormatConfig('{}', 'x'), {});
+  assert.throws(() => parseFormatConfig('{', 'x'), /JSON 解析失败/);
+  assert.throws(() => parseFormatConfig('[]', 'x'), /JSON 对象/);
+  assert.throws(() => parseFormatConfig('{"indent":2}', 'x'), /未知配置项 "indent"/);
+  assert.throws(() => parseFormatConfig('{"indentSize":0}', 'x'), /1 到 16/);
+  assert.throws(() => parseFormatConfig('{"printWidth":-1}', 'x'), /0 到 10000/);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'excl-fmt-cfg-'));
+  try {
+    const configPath = path.join(dir, FORMAT_CONFIG_FILENAME);
+    fs.writeFileSync(configPath, '{"indentSize":2,"printWidth":40}', 'utf8');
+    const nested = path.join(dir, 'packages', 'app');
+    fs.mkdirSync(nested, { recursive: true });
+    const found = resolveFormatOptions(nested);
+    assert.equal(found.configPath, configPath);
+    assert.deepEqual(found.options, { indentSize: 2, printWidth: 40 });
+
+    const override = path.join(dir, 'override.json');
+    fs.writeFileSync(override, '{"indentSize":4}', 'utf8');
+    const explicit = resolveFormatOptions(nested, override);
+    assert.equal(explicit.configPath, override);
+    assert.deepEqual(explicit.options, { indentSize: 4 });
+
+    fs.rmSync(configPath);
+    assert.deepEqual(resolveFormatOptions(nested), { options: {} });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CLI fmt: config discovery, --config, --write, stdin and language inference', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'excl-fmt-'));
   const cli = new URL('../src/cli.ts', import.meta.url).pathname;
   try {
-    const exclPath = path.join(dir, 'a.excl');
-    const rawExcl = 'x = 1\nif (gt($x 0) fn({\nprint("ok")\n}))\n';
-    const defaultExcl = 'x=1\nif(gt($x 0) fn({\n    print("ok")\n}))\n';
-    fs.writeFileSync(exclPath, rawExcl, 'utf8');
-    const stdoutRun = spawnSync(process.execPath, [cli, 'format', exclPath], { encoding: 'utf8' });
-    assert.equal(stdoutRun.status, 0);
-    assert.equal(stdoutRun.stdout, defaultExcl);
+    fs.writeFileSync(path.join(dir, FORMAT_CONFIG_FILENAME), '{"indentSize":2,"printWidth":20}', 'utf8');
+    const srcDir = path.join(dir, 'src');
+    fs.mkdirSync(srcDir, { recursive: true });
+    const exclPath = path.join(srcDir, 'a.excl');
+    fs.writeFileSync(
+      exclPath,
+      'x = 1\nif(gt($x 0) fn({\nprint("ok")\n}))\n',
+      'utf8',
+    );
+    const expected = 'x=1\nif(gt($x 0) fn({\n  print("ok")\n}))\n';
+
+    const stdoutRun = spawnSync(process.execPath, [cli, 'fmt', exclPath], { encoding: 'utf8' });
+    assert.equal(stdoutRun.status, 0, stdoutRun.stderr);
+    assert.equal(stdoutRun.stdout, expected);
 
     const outPath = path.join(dir, 'out.excl');
-    const outputRun = spawnSync(process.execPath, [cli, 'format', exclPath, '-o', outPath], {
+    const outputRun = spawnSync(process.execPath, [cli, 'fmt', exclPath, '-o', outPath], {
       encoding: 'utf8',
     });
-    assert.equal(outputRun.status, 0);
+    assert.equal(outputRun.status, 0, outputRun.stderr);
     assert.equal(outputRun.stdout, '');
-    assert.equal(fs.readFileSync(outPath, 'utf8'), defaultExcl);
+    assert.equal(fs.readFileSync(outPath, 'utf8'), expected);
 
-    const writeRun = spawnSync(process.execPath, [cli, 'format', exclPath, '--write', '--indent', '2'], {
+    const overridePath = path.join(dir, 'override.json');
+    fs.writeFileSync(overridePath, '{"indentSize":4}', 'utf8');
+    const writeRun = spawnSync(process.execPath, [cli, 'fmt', exclPath, '--write', '--config', overridePath], {
       encoding: 'utf8',
     });
-    assert.equal(writeRun.status, 0);
+    assert.equal(writeRun.status, 0, writeRun.stderr);
     assert.equal(
       fs.readFileSync(exclPath, 'utf8'),
-      'x=1\nif(gt($x 0) fn({\n  print("ok")\n}))\n',
+      'x=1\nif(gt($x 0) fn({\n    print("ok")\n}))\n',
     );
-    assert.equal(fs.existsSync(path.join(dir, 'does-not-exist')), false);
 
-    const stdinRun = spawnSync(
-      process.execPath,
-      [cli, 'format', '-', '--language', 'xcl', '--print-width', '0', '--no-final-newline'],
-      { input: 'me   you   line()   me air', encoding: 'utf8' },
+    const stdinRun = spawnSync(process.execPath, [cli, 'fmt', '-'], {
+      input: 'f=fn({\nprint("x")\n})\n',
+      encoding: 'utf8',
+      cwd: dir,
+    });
+    assert.equal(stdinRun.status, 0, stdinRun.stderr);
+    assert.equal(stdinRun.stdout, 'f=fn({\n  print("x")\n})\n');
+
+    const xclPath = path.join(srcDir, 'a.xcl');
+    fs.writeFileSync(xclPath, 'me   you   line()   me air', 'utf8');
+    const xclRun = spawnSync(process.execPath, [cli, 'fmt', xclPath], { encoding: 'utf8' });
+    assert.equal(xclRun.status, 0, xclRun.stderr);
+    assert.equal(xclRun.stdout, 'me you line()\nme air\n');
+
+    fs.rmSync(path.join(dir, FORMAT_CONFIG_FILENAME));
+    const defaultRun = spawnSync(process.execPath, [cli, 'fmt', exclPath], { encoding: 'utf8' });
+    assert.equal(defaultRun.status, 0, defaultRun.stderr);
+    assert.equal(
+      defaultRun.stdout,
+      'x=1\nif(gt($x 0) fn({\n    print("ok")\n}))\n',
     );
-    assert.equal(stdinRun.status, 0);
-    assert.equal(stdinRun.stdout, 'me you line()\nme air');
 
-    const xclPath = path.join(dir, 'a.xcl');
-    fs.writeFileSync(xclPath, 'me   you', 'utf8');
-    const byExt = spawnSync(process.execPath, [cli, 'format', xclPath], { encoding: 'utf8' });
-    assert.equal(byExt.status, 0);
-    assert.equal(byExt.stdout, 'me you\n');
-
-    const badLang = spawnSync(process.execPath, [cli, 'format', exclPath, '--language', 'js'], {
+    const badConfig = path.join(dir, 'bad.json');
+    fs.writeFileSync(badConfig, '{"indent":2}', 'utf8');
+    const badRun = spawnSync(process.execPath, [cli, 'fmt', exclPath, '--config', badConfig], {
       encoding: 'utf8',
     });
-    assert.equal(badLang.status, 2);
-    const badWrite = spawnSync(process.execPath, [cli, 'format', '-', '--write'], {
+    assert.equal(badRun.status, 2);
+    assert.match(badRun.stderr, /未知配置项 "indent"/);
+
+    const oldName = spawnSync(process.execPath, [cli, 'format', exclPath], { encoding: 'utf8' });
+    assert.equal(oldName.status, 2);
+
+    const badWrite = spawnSync(process.execPath, [cli, 'fmt', '-', '--write'], {
       input: 'x = 1',
       encoding: 'utf8',
     });

@@ -4,7 +4,7 @@ EXCL 是面向 XCL 的编译期求值超集语言：源代码在编译期求值�
 
 - [语法教程](tutorial.md)：词法、变量、类型系统、函数、控制流、宏、模块与常见错误。
 - [标准库文档](stdlib.md)：全部内建函数、XCL 结构函数、修饰符与 `input()`/`print()` 行为。
-- [格式化器](formatting.md)：`excl format` 命令行、EXCL/XCL 格式化规则与配置项。
+- [格式化器](formatting.md)：`fmt` 命令、`.exclfmt.json` 仓库配置与 EXCL/XCL 格式化规则。
 
 根目录的 [README](../README.md) 仍保留完整语言标准与实现说明，适合查阅边界细节。
 
@@ -30,7 +30,7 @@ me welcome you
 ```text
 excl compile <input.excl> [-o output.xcl] [options]
 excl check <input.excl> [options]
-excl format <input.excl|input.xcl> [-o output | --write] [--language excl|xcl] [格式化选项]
+excl fmt <input.excl|input.xcl> [-o output | --write] [--config FILE]
 excl version
 excl help
 ```
@@ -46,7 +46,7 @@ excl help
 | `--input-file <path>` | 从文件读取 `input()` 输入 |
 | `--input -` | 从 stdin 读取 `input()` 输入 |
 
-`format` 子命令格式化 EXCL / XCL：默认写 stdout，`-o <file>` 写文件，`--write` / `-w` 原地覆盖；按扩展名推断语言，stdin 或其它扩展名用 `--language excl|xcl` 指定。格式选项：`--indent N`（默认 `4`）、`--tabs`、`--print-width N`（默认 `100`，`0` 关闭折行）、`--no-space-inside-braces`、`--no-final-newline`、`--keep-trailing-whitespace`、`--max-blank-lines N`（默认 `1`）。详见 [格式化器](formatting.md)。
+`fmt` 子命令格式化 EXCL / XCL：默认写 stdout，`-o <file>` 写文件，`--write` / `-w` 原地覆盖；按扩展名推断语言（stdin 归 EXCL，XCL stdin 用 `xcl fmt -`）。配置来自从输入文件目录向上查找到的最近 `.exclfmt.json`（仅支持可选键 `indentSize`、`printWidth`；默认 `4`、`100`），或用 `--config <file>` 指定配置文件。详见 [格式化器](formatting.md)。
 
 - 输入文件写 `-` 时从 stdin 读取 EXCL 源码。
 - `--input` 与 `--input-file` 互斥；未提供输入时按空输入流处理。

@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { compileExcl } from './compiler.ts';
-import { formatCode, type FormatLanguage, type FormatOptions } from './format.ts';
+import { formatCode, type FormatLanguage } from './format.ts';
+import { resolveFormatOptions } from './formatConfig.ts';
 
-const VERSION = '0.1.33';
+const VERSION = '0.1.34';
 
 function usage(): string {
   return `EXCL 编译器 ${VERSION}
@@ -11,7 +12,7 @@ function usage(): string {
 用法:
   excl compile <input.excl> [-o output.xcl] [--max-depth N] [--max-loops N] [--no-print-log] [--no-warnings]
   excl check <input.excl> [--max-depth N] [--max-loops N] [--no-warnings]
-  excl format <input.excl|input.xcl> [-o output] [--write] [格式化选项]
+  excl fmt <input.excl|input.xcl> [-o output | --write] [--config FILE]
   excl compile/check <input.excl> [--input <text> | --input-file <path>]
   excl version
   excl help
@@ -24,10 +25,10 @@ function usage(): string {
   - 只要存在 error 级诊断，整个编译失败：不写出 XCL，也不会创建或覆盖 -o 指定文件。
   - warning 输出到 stderr 但不阻断编译，仍写出 XCL 并以 0 退出。
   - --no-warnings 禁用所有 warning 诊断；error 仍照常报告。
-  - format 按扩展名推断语言（.xcl 为 XCL，.excl 为 EXCL），也可用 --language 显式指定。
-  - format 默认把结果写到 stdout；-o 写文件；--write 直接覆盖输入文件（不能用于 stdin）。
-  - format 选项：--indent N（默认 4）、--tabs、--print-width N（默认 100，0 不折行）、
-    --no-space-inside-braces、--no-final-newline、--keep-trailing-whitespace、--max-blank-lines N（默认 1）。
+  - fmt 按扩展名推断语言（.xcl 为 XCL，.excl 为 EXCL）；从输入文件所在目录（stdin 用当前目录）
+    向上查找最近的 .exclfmt.json，也可用 --config FILE 指定配置。
+  - .exclfmt.json 仅支持两个可选键：indentSize（默认 4，1..16）、printWidth（默认 100，0 不折行）。
+  - fmt 默认把结果写到 stdout；-o 写文件；--write（-w）直接覆盖输入文件（不能用于 stdin）。
 `;
 }
 
@@ -42,31 +43,11 @@ interface ParsedArgs {
   printLog: boolean;
   warnings: boolean;
   write: boolean;
-  language?: FormatLanguage;
-  format: FormatOptions;
-}
-
-function parseNonNegativeInt(value: string | undefined, option: string): number {
-  if (value === undefined) throw new Error(`${option} 需要一个参数`);
-  const n = Number(value);
-  if (!Number.isInteger(n) || n < 0) throw new Error(`${option} 需要非负整数，得到：${value}`);
-  return n;
-}
-
-function parseFormatLanguage(value: string | undefined): FormatLanguage {
-  if (value === undefined) throw new Error('--language 需要一个参数');
-  if (value === 'excl' || value === 'xcl') return value;
-  throw new Error(`--language 只支持 excl 或 xcl，得到：${value}`);
+  config?: string;
 }
 
 function parseArgs(argv: string[]): ParsedArgs {
-  const out: ParsedArgs = {
-    command: '',
-    printLog: true,
-    warnings: true,
-    write: false,
-    format: {},
-  };
+  const out: ParsedArgs = { command: '', printLog: true, warnings: true, write: false };
   const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -90,22 +71,10 @@ function parseArgs(argv: string[]): ParsedArgs {
       out.warnings = false;
     } else if (a === '-w' || a === '--write') {
       out.write = true;
-    } else if (a === '--language') {
-      out.language = parseFormatLanguage(argv[++i]);
-    } else if (a === '--indent') {
-      out.format.indentSize = parseNonNegativeInt(argv[++i], '--indent');
-    } else if (a === '--tabs') {
-      out.format.useTabs = true;
-    } else if (a === '--print-width') {
-      out.format.printWidth = parseNonNegativeInt(argv[++i], '--print-width');
-    } else if (a === '--no-space-inside-braces') {
-      out.format.spaceInsideBraces = false;
-    } else if (a === '--no-final-newline') {
-      out.format.finalNewline = false;
-    } else if (a === '--keep-trailing-whitespace') {
-      out.format.trimTrailingWhitespace = false;
-    } else if (a === '--max-blank-lines') {
-      out.format.maxBlankLines = parseNonNegativeInt(argv[++i], '--max-blank-lines');
+    } else if (a === '--config') {
+      const value = argv[++i];
+      if (value === undefined) throw new Error('--config 需要一个参数');
+      out.config = value;
     } else if (a === '-h' || a === '--help') {
       out.command = 'help';
     } else if (a === '-v' || a === '--version') {
@@ -139,22 +108,18 @@ function writeOutput(target: string, text: string): void {
   fs.writeFileSync(target, text, 'utf8');
 }
 
-function formatLanguage(inputName: string, explicit: FormatLanguage | undefined): FormatLanguage {
-  if (explicit) return explicit;
-  if (inputName !== '<stdin>') {
-    const ext = path.extname(inputName).toLowerCase();
-    if (ext === '.xcl') return 'xcl';
-  }
+function formatLanguage(inputName: string): FormatLanguage {
+  if (inputName !== '<stdin>' && path.extname(inputName).toLowerCase() === '.xcl') return 'xcl';
   return 'excl';
 }
 
-function runFormat(args: ParsedArgs): number {
+function runFmt(args: ParsedArgs): number {
   if (!args.input) {
-    console.error('excl: format 需要输入文件（或 - 读取 stdin）');
+    console.error('excl: fmt 需要输入文件（或 - 读取 stdin）');
     return 2;
   }
   if (args.programInput !== undefined || args.programInputFile !== undefined) {
-    console.error('excl: format 不支持 --input/--input-file');
+    console.error('excl: fmt 不支持 --input/--input-file');
     return 2;
   }
   if (args.write && args.input === '-') {
@@ -169,14 +134,21 @@ function runFormat(args: ParsedArgs): number {
   let input: { name: string; source: string };
   try {
     input = readInput(args.input);
-  } catch (e) {
-    console.error(`excl: 无法读取 ${args.input}: ${(e as Error).message}`);
+  } catch (error) {
+    console.error(`excl: 无法读取 ${args.input}: ${(error as Error).message}`);
     return 2;
   }
 
-  const language = formatLanguage(input.name, args.language);
-  const result = formatCode(input.source, language, args.format);
+  const startDir = input.name === '<stdin>' ? process.cwd() : path.dirname(path.resolve(input.name));
+  let options;
+  try {
+    options = resolveFormatOptions(startDir, args.config).options;
+  } catch (error) {
+    console.error(`excl: ${(error as Error).message}`);
+    return 2;
+  }
 
+  const result = formatCode(input.source, formatLanguage(input.name), options);
   if (args.write) {
     writeOutput(input.name, result.text);
   } else if (args.output) {
@@ -191,8 +163,8 @@ function main(): number {
   let args: ParsedArgs;
   try {
     args = parseArgs(process.argv.slice(2));
-  } catch (e) {
-    console.error(`excl: ${(e as Error).message}`);
+  } catch (error) {
+    console.error(`excl: ${(error as Error).message}`);
     console.error(usage());
     return 2;
   }
@@ -205,8 +177,8 @@ function main(): number {
     console.log(`excl ${VERSION}`);
     return 0;
   }
-  if (args.command === 'format') {
-    return runFormat(args);
+  if (args.command === 'fmt') {
+    return runFmt(args);
   }
   if (args.command !== 'compile' && args.command !== 'check') {
     console.error(`excl: 未知命令 ${args.command}`);
@@ -226,8 +198,8 @@ function main(): number {
   let input: { name: string; source: string };
   try {
     input = readInput(args.input);
-  } catch (e) {
-    console.error(`excl: 无法读取 ${args.input}: ${(e as Error).message}`);
+  } catch (error) {
+    console.error(`excl: 无法读取 ${args.input}: ${(error as Error).message}`);
     return 2;
   }
 
@@ -241,9 +213,9 @@ function main(): number {
           ? fs.readFileSync(0, 'utf8')
           : fs.readFileSync(args.programInputFile, 'utf8');
     }
-  } catch (e) {
+  } catch (error) {
     const from = args.programInput === '-' ? '-' : args.programInputFile;
-    console.error(`excl: 无法读取输入 ${from}: ${(e as Error).message}`);
+    console.error(`excl: 无法读取输入 ${from}: ${(error as Error).message}`);
     return 2;
   }
 
